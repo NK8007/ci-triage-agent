@@ -19,6 +19,8 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
+    "langgraph>=1.0.5,<2",
+    "openai>=2.9.0,<3",
     "pydantic>=2.12.5,<3",
     "pydantic-settings>=2.12.0,<3",
 ]
