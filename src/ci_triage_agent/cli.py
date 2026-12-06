@@ -49,6 +49,10 @@ def triage(
         Path,
         typer.Option("--reports-dir", file_okay=False, resolve_path=True),
     ] = Path("reports"),
+    thread_id: Annotated[
+        str | None,
+        typer.Option(help="Checkpoint thread ID; defaults to repository and run ID."),
+    ] = None,
     decision: Annotated[
         ReviewInput | None,
         typer.Option(help="Non-interactive review decision."),
@@ -63,12 +67,12 @@ def triage(
     fixture = _find_fixture(fixture_dir, repo, run_id)
     settings = Settings()
     model = create_triage_model(settings)
-    thread_id = f"{repo.replace('/', '-')}-{run_id}"
+    active_thread_id = thread_id or f"{repo.replace('/', '-')}-{run_id}"
     snapshot = start_triage(
         fixture,
         model,
         database_path=database,
-        thread_id=thread_id,
+        thread_id=active_thread_id,
     )
 
     while snapshot.awaiting_review:
@@ -81,7 +85,7 @@ def triage(
         snapshot = resume_triage(
             model,
             database_path=database,
-            thread_id=thread_id,
+            thread_id=active_thread_id,
             decision=selected_decision,
         )
         decision = None

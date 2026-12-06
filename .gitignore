@@ -31,6 +31,7 @@ qdrant_storage/
 mlruns/
 mlartifacts/
 reports/
+.cta/
 
 # Editors and operating systems
 .vscode/

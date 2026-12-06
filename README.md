@@ -23,6 +23,15 @@ The command pauses for an `approve`, `edit`, or `reject` decision. Approving or 
 diagnosis writes a local report under `reports/`; it does not publish anything outside the machine.
 Rejected diagnoses return to investigation with the supplied feedback.
 
+For a one-command non-interactive demonstration on PowerShell:
+
+```powershell
+.\examples\offline-demo.ps1
+```
+
+The demo uses the `fake` profile, needs no model server or API key, and leaves a reproducible report
+at `reports/home-assistant-core-47639557296.md`. Checkpoints are stored separately under `.cta/`.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
