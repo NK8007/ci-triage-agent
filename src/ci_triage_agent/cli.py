@@ -1,0 +1,140 @@
+"""Command-line interface for offline v0.1 triage."""
+
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.panel import Panel
+
+from ci_triage_agent.config import Settings
+from ci_triage_agent.fixtures import TriageFixture, load_fixture
+from ci_triage_agent.graph import resume_triage, start_triage
+from ci_triage_agent.models import TriageResult
+from ci_triage_agent.reports import write_report
+from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
+from ci_triage_agent.triage_model import create_triage_model
+
+app = typer.Typer(no_args_is_help=True)
+console = Console()
+
+
+class ReviewInput(StrEnum):
+    """CLI review choices."""
+
+    APPROVE = "approve"
+    EDIT = "edit"
+    REJECT = "reject"
+
+
+@app.callback()
+def main() -> None:
+    """Triage failed GitHub Actions runs."""
+
+
+@app.command()
+def triage(
+    repo: Annotated[str, typer.Argument(help="Repository in owner/name form.")],
+    run_id: Annotated[int, typer.Argument(min=1, help="GitHub Actions run ID.")],
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    database: Annotated[
+        Path,
+        typer.Option("--database", dir_okay=False, resolve_path=True),
+    ] = Path(".cta/triage.sqlite"),
+    reports_dir: Annotated[
+        Path,
+        typer.Option("--reports-dir", file_okay=False, resolve_path=True),
+    ] = Path("reports"),
+    decision: Annotated[
+        ReviewInput | None,
+        typer.Option(help="Non-interactive review decision."),
+    ] = None,
+    edit_result: Annotated[
+        Path | None,
+        typer.Option("--edit-result", dir_okay=False, resolve_path=True),
+    ] = None,
+    feedback: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Triage a frozen failed run and stop for human review."""
+    fixture = _find_fixture(fixture_dir, repo, run_id)
+    settings = Settings()
+    model = create_triage_model(settings)
+    thread_id = f"{repo.replace('/', '-')}-{run_id}"
+    snapshot = start_triage(
+        fixture,
+        model,
+        database_path=database,
+        thread_id=thread_id,
+    )
+
+    while snapshot.awaiting_review:
+        _show_snapshot(snapshot)
+        selected = decision or typer.prompt(
+            "Decision",
+            type=ReviewInput,
+        )
+        selected_decision = _review_decision(selected, snapshot, edit_result, feedback)
+        snapshot = resume_triage(
+            model,
+            database_path=database,
+            thread_id=thread_id,
+            decision=selected_decision,
+        )
+        decision = None
+        edit_result = None
+        feedback = None
+
+    report_path = write_report(fixture, snapshot.result, reports_dir=reports_dir)
+    console.print(f"[green]Approved report:[/green] {report_path}")
+
+
+def _find_fixture(fixture_dir: Path, repo: str, run_id: int) -> TriageFixture:
+    if not fixture_dir.is_dir():
+        raise typer.BadParameter(f"fixture directory not found: {fixture_dir}")
+    matches = [
+        fixture
+        for path in fixture_dir.glob("*.json")
+        if (fixture := load_fixture(path)).source.repository == repo
+        and fixture.source.run_id == run_id
+    ]
+    if not matches:
+        raise typer.BadParameter(f"no fixture found for {repo} run {run_id}")
+    if len(matches) > 1:
+        raise typer.BadParameter(f"multiple fixtures found for {repo} run {run_id}")
+    return matches[0]
+
+
+def _review_decision(
+    selected: ReviewInput | str,
+    snapshot: ReviewSnapshot,
+    edit_result: Path | None,
+    feedback: str | None,
+) -> ReviewDecision:
+    action = ReviewAction(selected)
+    if action is ReviewAction.EDIT:
+        source = edit_result or typer.prompt(
+            "Edited result JSON",
+            type=Path,
+        )
+        if not source.is_file():
+            raise typer.BadParameter(f"edited result file not found: {source}")
+        result = TriageResult.model_validate_json(source.read_text(encoding="utf-8"))
+        return ReviewDecision(action=action, result=result)
+    if action is ReviewAction.REJECT:
+        reason = feedback or typer.prompt("Feedback")
+        return ReviewDecision(action=action, feedback=reason)
+    return ReviewDecision(action=action)
+
+
+def _show_snapshot(snapshot: ReviewSnapshot) -> None:
+    console.print(
+        Panel(
+            snapshot.result.model_dump_json(indent=2),
+            title=f"Review {snapshot.thread_id}",
+            subtitle="approve / edit / reject",
+        )
+    )
