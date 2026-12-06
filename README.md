@@ -56,7 +56,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```sh
 uv sync                       # create .venv from uv.lock
 uv run pre-commit install     # run checks on every commit
-uv run pytest                 # tests with coverage
+uv run pytest --cov           # tests with branch coverage
 uv run ruff check             # lint
 uv run ruff format --check    # formatting
 uv run mypy                   # type checking (strict)
