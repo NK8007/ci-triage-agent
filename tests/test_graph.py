@@ -10,9 +10,10 @@ from ci_triage_agent.config import (
     Settings,
 )
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
-from ci_triage_agent.graph import run_triage
+from ci_triage_agent.graph import resume_triage, run_triage, start_triage
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path
 from ci_triage_agent.models import FailureCategory
+from ci_triage_agent.review import ReviewAction, ReviewDecision
 from ci_triage_agent.triage_model import (
     FakeTriageModel,
     OpenAICompatibleTriageModel,
@@ -133,3 +134,75 @@ def test_openai_adapter_validates_structured_response(
     assert category is FailureCategory.LINT
     assert calls[0]["model"] == "triage-model"
     assert calls[0]["response_format"] == {"type": "json_object"}
+
+
+def test_graph_interrupts_and_resumes_approval_from_sqlite(tmp_path: Path) -> None:
+    database_path = tmp_path / "checkpoints" / "triage.sqlite"
+    pending = start_triage(
+        load_fixture(FIXTURE_PATH),
+        FakeTriageModel(),
+        database_path=database_path,
+        thread_id="run-47639557296",
+    )
+
+    assert pending.awaiting_review is True
+    assert database_path.is_file()
+
+    resumed = resume_triage(
+        FakeTriageModel(),
+        database_path=database_path,
+        thread_id=pending.thread_id,
+        decision=ReviewDecision(action=ReviewAction.APPROVE),
+    )
+
+    assert resumed.awaiting_review is False
+    assert resumed.result == pending.result
+
+
+def test_graph_applies_edited_diagnosis(tmp_path: Path) -> None:
+    pending = start_triage(
+        load_fixture(FIXTURE_PATH),
+        FakeTriageModel(),
+        database_path=tmp_path / "triage.sqlite",
+        thread_id="edit-run",
+    )
+    edited_result = pending.result.model_copy(
+        update={"suggested_steps": ("Run the corrected lint check.",)}
+    )
+
+    resumed = resume_triage(
+        FakeTriageModel(),
+        database_path=tmp_path / "triage.sqlite",
+        thread_id=pending.thread_id,
+        decision=ReviewDecision(action=ReviewAction.EDIT, result=edited_result),
+    )
+
+    assert resumed.awaiting_review is False
+    assert resumed.result == edited_result
+
+
+def test_rejected_review_returns_to_investigation_and_interrupts_again(
+    tmp_path: Path,
+) -> None:
+    pending = start_triage(
+        load_fixture(FIXTURE_PATH),
+        FakeTriageModel(),
+        database_path=tmp_path / "triage.sqlite",
+        thread_id="reject-run",
+    )
+
+    retried = resume_triage(
+        FakeTriageModel(),
+        database_path=tmp_path / "triage.sqlite",
+        thread_id=pending.thread_id,
+        decision=ReviewDecision(
+            action=ReviewAction.REJECT,
+            feedback="Check the exact owner for the second diagnostic.",
+        ),
+    )
+
+    assert retried.awaiting_review is True
+    assert retried.thread_id == pending.thread_id
+    assert retried.result.suggested_steps == (
+        "Address the review feedback and inspect the diagnostics.",
+    )

@@ -35,6 +35,7 @@ class TriageModel(Protocol):
         reduced_log: ReducedLog,
         category: FailureCategory,
         owner: str | None,
+        review_feedback: str | None = None,
     ) -> TriageResult:
         """Produce a grounded diagnosis."""
 
@@ -59,6 +60,7 @@ class FakeTriageModel:
         reduced_log: ReducedLog,
         category: FailureCategory,
         owner: str | None,
+        review_feedback: str | None = None,
     ) -> TriageResult:
         paths = tuple(extract_error_path(signature) for signature in reduced_log.error_signatures)
         details = paths or ("the captured failure log",)
@@ -73,7 +75,11 @@ class FakeTriageModel:
             category=category,
             cause=f"{category.value} failure detected in {fixture.source.workflow}.",
             evidence=evidence,
-            suggested_steps=("Inspect the reported diagnostics and fix the violations.",),
+            suggested_steps=(
+                ("Address the review feedback and inspect the diagnostics.",)
+                if review_feedback
+                else ("Inspect the reported diagnostics and fix the violations.",)
+            ),
             owner=owner,
             confidence=0.9 if reduced_log.error_signatures else 0.5,
         )
@@ -106,6 +112,7 @@ class OpenAICompatibleTriageModel:
         reduced_log: ReducedLog,
         category: FailureCategory,
         owner: str | None,
+        review_feedback: str | None = None,
     ) -> TriageResult:
         prompt = (
             "Diagnose this failed CI run. Ground every evidence item in the supplied log. "
@@ -114,6 +121,7 @@ class OpenAICompatibleTriageModel:
             f"Run URL: {fixture.source.run_url}\n"
             f"Category: {category.value}\n"
             f"Owner: {owner}\n"
+            f"Review feedback: {review_feedback}\n"
             f"Changed files: {[item.path for item in fixture.changed_files]}\n"
             f"Log excerpt:\n{chr(10).join(reduced_log.lines)}\n\n"
             f"Return JSON matching this schema:\n{TriageResult.model_json_schema()}"
