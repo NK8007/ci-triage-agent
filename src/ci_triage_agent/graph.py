@@ -1,11 +1,14 @@
 """LangGraph workflow for deterministic v0.1 CI triage."""
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -17,6 +20,15 @@ from ci_triage_agent.log_reduction import ReducedLog, extract_error_path, reduce
 from ci_triage_agent.models import FailureCategory, TriageResult
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewRequest, ReviewSnapshot
 from ci_triage_agent.triage_model import TriageModel
+
+_CHECKPOINT_TYPES = (
+    ("ci_triage_agent.fixtures", "TriageFixture"),
+    ("ci_triage_agent.log_reduction", "ReducedLog"),
+    ("ci_triage_agent.models", "FailureCategory"),
+    ("ci_triage_agent.models", "TriageResult"),
+    ("ci_triage_agent.review", "ReviewAction"),
+    ("ci_triage_agent.review", "ReviewDecision"),
+)
 
 
 class TriageState(TypedDict):
@@ -235,7 +247,9 @@ def _invoke_persisted_graph(
     recursion_limit: int,
 ) -> TriageState:
     database_path.parent.mkdir(parents=True, exist_ok=True)
-    with SqliteSaver.from_conn_string(str(database_path)) as checkpointer:
+    serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
+    with closing(sqlite3.connect(str(database_path), check_same_thread=False)) as connection:
+        checkpointer = SqliteSaver(connection, serde=serializer)
         graph = build_triage_graph(model, checkpointer=checkpointer)
         return cast(
             "TriageState",
