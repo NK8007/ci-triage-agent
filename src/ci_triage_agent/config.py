@@ -34,6 +34,7 @@ class OpenAICompatibleProfile(BaseModel):
     api_key: SecretStr | None = None
     timeout_seconds: float = Field(default=60.0, gt=0)
     context_window: int = Field(default=32_768, gt=0)
+    max_output_tokens: int = Field(default=2_048, gt=0)
     supports_tool_calling: bool = False
     supports_structured_output: bool = False
 

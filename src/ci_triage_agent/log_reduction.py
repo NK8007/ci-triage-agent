@@ -50,6 +50,14 @@ def extract_error_signature(line: str) -> str | None:
     return None
 
 
+def extract_error_path(signature: str) -> str:
+    """Extract a repository path from a normalized error signature."""
+    parts = signature.split(":", maxsplit=2)
+    if len(parts) != 3:
+        return signature
+    return parts[2].split("::", maxsplit=1)[0]
+
+
 def reduce_log(
     lines: Iterable[str],
     *,
