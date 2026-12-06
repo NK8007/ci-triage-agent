@@ -1,0 +1,87 @@
+"""Provider profile configuration."""
+
+from enum import StrEnum
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ProviderProfileName(StrEnum):
+    """Available provider profiles."""
+
+    FAKE = "fake"
+    LOCAL = "local"
+    API = "api"
+    SELFHOSTED = "selfhosted"
+
+
+class FakeProfile(BaseModel):
+    """Deterministic profile used by tests and ordinary CI."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: ProviderProfileName = ProviderProfileName.FAKE
+
+
+class OpenAICompatibleProfile(BaseModel):
+    """Configuration shared by OpenAI-compatible chat providers."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base_url: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    api_key: SecretStr | None = None
+    timeout_seconds: float = Field(default=60.0, gt=0)
+    context_window: int = Field(default=32_768, gt=0)
+    supports_tool_calling: bool = False
+    supports_structured_output: bool = False
+
+
+class Settings(BaseSettings):
+    """Application configuration loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="CTA_",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    profile: ProviderProfileName = ProviderProfileName.FAKE
+    fake: FakeProfile = Field(default_factory=FakeProfile)
+    local: OpenAICompatibleProfile = Field(
+        default_factory=lambda: OpenAICompatibleProfile(
+            base_url="http://localhost:11434/v1",
+            model="qwen3:4b",
+        )
+    )
+    api: OpenAICompatibleProfile | None = None
+    selfhosted: OpenAICompatibleProfile | None = None
+
+    @model_validator(mode="after")
+    def validate_selected_profile(self) -> Self:
+        """Require configuration for profiles that do not have a built-in default."""
+        if self.profile is ProviderProfileName.API and self.api is None:
+            raise ValueError("the api profile requires api configuration")
+        if self.profile is ProviderProfileName.SELFHOSTED and self.selfhosted is None:
+            raise ValueError("the selfhosted profile requires selfhosted configuration")
+        return self
+
+    @property
+    def active_profile(self) -> FakeProfile | OpenAICompatibleProfile:
+        """Return the configuration for the selected provider profile."""
+        match self.profile:
+            case ProviderProfileName.FAKE:
+                return self.fake
+            case ProviderProfileName.LOCAL:
+                return self.local
+            case ProviderProfileName.API:
+                if self.api is None:
+                    raise RuntimeError("api profile was not configured")
+                return self.api
+            case ProviderProfileName.SELFHOSTED:
+                if self.selfhosted is None:
+                    raise RuntimeError("selfhosted profile was not configured")
+                return self.selfhosted

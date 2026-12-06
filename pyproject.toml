@@ -18,7 +18,10 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
     "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = []
+dependencies = [
+    "pydantic>=2.12.5,<3",
+    "pydantic-settings>=2.12.0,<3",
+]
 
 [project.urls]
 Repository = "https://github.com/NK8007/ci-triage-agent"
