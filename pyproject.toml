@@ -24,7 +24,11 @@ dependencies = [
     "openai>=2.9.0,<3",
     "pydantic>=2.12.5,<3",
     "pydantic-settings>=2.12.0,<3",
+    "typer>=0.20.1,<1",
 ]
+
+[project.scripts]
+cta = "ci_triage_agent.cli:app"
 
 [project.urls]
 Repository = "https://github.com/NK8007/ci-triage-agent"

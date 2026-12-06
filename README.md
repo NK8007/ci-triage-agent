@@ -11,6 +11,18 @@ is published.
 > **Status:** early development. The repository currently contains the engineering foundation
 > (tooling, CI, security checks). The agent itself is being built in small pull requests.
 
+## Offline CLI
+
+The v0.1 CLI can triage a frozen fixture and persist the review in SQLite:
+
+```sh
+uv run cta triage home-assistant/core 47639557296
+```
+
+The command pauses for an `approve`, `edit`, or `reject` decision. Approving or applying an edited
+diagnosis writes a local report under `reports/`; it does not publish anything outside the machine.
+Rejected diagnoses return to investigation with the supplied feedback.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
