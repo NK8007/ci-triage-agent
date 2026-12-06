@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "home-assistant/core",
+    "run_id": 47639557296,
+    "run_url": "https://github.com/home-assistant/core/actions/runs/47639557296",
+    "workflow": "CI",
+    "event": "push",
+    "branch": "dev",
+    "head_sha": "593d035f2eb921053caa85904c620f7d01ed53f2",
+    "title": "Add Zonneplan charger sensors (#194945)",
+    "conclusion": "failure",
+    "created_at": "2026-12-06T10:38:51Z",
+    "updated_at": "2026-12-06T10:49:19Z"
+  },
+  "jobs": [
+    {
+      "id": 146050691122,
+      "name": "Run prek checks",
+      "started_at": "2026-12-06T10:39:19Z",
+      "completed_at": "2026-12-06T10:40:26Z",
+      "failed_steps": [
+        {
+          "number": 4,
+          "name": "Run prek"
+        }
+      ]
+    },
+    {
+      "id": 146050853724,
+      "name": "Check pylint",
+      "started_at": "2026-12-06T10:39:55Z",
+      "completed_at": "2026-12-06T10:49:18Z",
+      "failed_steps": [
+        {
+          "number": 5,
+          "name": "Run pylint (fully)"
+        }
+      ]
+    }
+  ],
+  "log_excerpt": [
+    "tests/components/any_list/test_todo.py:126:14: F821 Undefined name `ATTR_ITEM`",
+    "tests/components/any_list/test_todo.py:126:34: F821 Undefined name `ATTR_RENAME`",
+    "tests/components/any_list/test_todo.py:202:18: F821 Undefined name `ATTR_ITEM`",
+    "tests/components/any_list/test_todo.py:202:38: F821 Undefined name `ATTR_RENAME`",
+    "tests/components/any_list/test_todo.py:439:10: F821 Undefined name `ATTR_ITEM`",
+    "homeassistant/components/meteoalarm/config_flow.py:48:47: W7464: Use the integration's typed config entry (`MeteoAlarmConfigEntry`) instead of `ConfigEntry` (home-assistant-use-typed-config-entry)",
+    "Process completed with exit code 4."
+  ],
+  "error_signatures": [
+    "ruff:F821:tests/components/any_list/test_todo.py",
+    "pylint:W7464:homeassistant/components/meteoalarm/config_flow.py"
+  ],
+  "changed_files": [
+    {
+      "path": "homeassistant/components/zonneplan/icons.json",
+      "status": "modified",
+      "additions": 32,
+      "deletions": 0
+    },
+    {
+      "path": "homeassistant/components/zonneplan/sensor.py",
+      "status": "modified",
+      "additions": 152,
+      "deletions": 3
+    },
+    {
+      "path": "homeassistant/components/zonneplan/strings.json",
+      "status": "modified",
+      "additions": 40,
+      "deletions": 0
+    },
+    {
+      "path": "tests/components/zonneplan/snapshots/test_sensor.ambr",
+      "status": "modified",
+      "additions": 1839,
+      "deletions": 576
+    },
+    {
+      "path": "tests/components/zonneplan/test_sensor.py",
+      "status": "modified",
+      "additions": 141,
+      "deletions": 1
+    }
+  ],
+  "diff_excerpt": "diff --git a/homeassistant/components/zonneplan/sensor.py b/homeassistant/components/zonneplan/sensor.py\n+from pyzonneplan import Battery, ChargePoint, ElectricityChartGroup, GasChartGroup\n+from .entity import ZonneplanBatteryEntity, ZonneplanChargePointEntity, ZonneplanEntity\n+CHARGE_POINT_SENSORS: tuple[ZonneplanChargePointSensorEntityDescription, ...] = (\ndiff --git a/tests/components/zonneplan/test_sensor.py b/tests/components/zonneplan/test_sensor.py\n+async def test_charge_point_sensor_update(\n+    hass: HomeAssistant,\n+    mock_config_entry: MockConfigEntry,\n+    mock_zonneplan_client: AsyncMock,\n+    freezer: FrozenDateTimeFactory,\n+) -> None:",
+  "codeowners": [
+    "/homeassistant/components/any_list/ @BookCatKid",
+    "/tests/components/any_list/ @BookCatKid",
+    "/homeassistant/components/meteoalarm/ @rolfberkenbosch @mastermc0 @jjprz",
+    "/tests/components/meteoalarm/ @rolfberkenbosch @mastermc0 @jjprz",
+    "/homeassistant/components/zonneplan/ @erwindouna",
+    "/tests/components/zonneplan/ @erwindouna"
+  ]
+}
