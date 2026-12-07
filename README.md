@@ -58,14 +58,18 @@ Retrieval is optional and read-only. Without `--index-dir`, triage preserves the
 Retrieved text is treated as untrusted supporting context, while evidence retains its source URL and
 attribution.
 
-For a one-command non-interactive demonstration on PowerShell:
+For a one-command v0.2 demonstration on PowerShell:
 
 ```powershell
-.\examples\offline-demo.ps1
+.\examples\rag-demo.ps1
 ```
 
-The demo uses the `fake` profile, needs no model server or API key, and leaves a reproducible report
-at `reports/home-assistant-core-47639557296.md`. Checkpoints are stored separately under `.cta/`.
+The demo runs `ingest`, evaluates the golden queries, and triages the frozen CI fixture with
+hybrid retrieval. It uses deterministic demo embeddings, needs no model download or API key, and
+leaves `eval/report.json` plus `reports/home-assistant-core-47639557296.md`. The baseline sample
+currently reports Recall@5 and MRR of 1.000.
+
+The earlier triage-only demonstration remains available as `examples/offline-demo.ps1`.
 
 ## Why
 

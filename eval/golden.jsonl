@@ -1,1 +1,3 @@
 {"query_id":"lint-undefined-name","query":"undefined name error in Home Assistant tests","relevant_chunk_ids":["example-lint:0"],"repository":"home-assistant/core","source_type":"issue"}
+{"query_id":"dependency-lock-package","query":"missing package after lock file change","relevant_chunk_ids":["example-dependencies:0"],"repository":"home-assistant/core","source_type":"issue"}
+{"query_id":"runner-timeout","query":"runner connection timeout downloading dependencies","relevant_chunk_ids":["example-infra:0"],"repository":"home-assistant/core","source_type":"issue"}

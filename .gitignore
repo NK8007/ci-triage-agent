@@ -29,6 +29,7 @@ htmlcov/
 *.db
 qdrant_storage/
 data/index/
+eval/report.json
 mlruns/
 mlartifacts/
 reports/
