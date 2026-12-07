@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.cta
+.pytest_cache
+.mypy_cache
+.ruff_cache
+coverage.xml
+htmlcov
+data/index
+eval/report.json
+mlruns
+mlartifacts
+reports
+**/__pycache__
+**/*.pyc

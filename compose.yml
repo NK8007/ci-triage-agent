@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ci_triage_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-ci_triage_agent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ci-triage-local}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://127.0.0.1:6333/healthz >/dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      CTA_PROFILE: ${CTA_PROFILE:-fake}
+      CTA_CHECKPOINT_BACKEND: postgres
+      CTA_DATABASE_URL: postgresql://${POSTGRES_USER:-ci_triage_agent}:${POSTGRES_PASSWORD:-ci-triage-local}@postgres:5432/${POSTGRES_DB:-ci_triage_agent}
+      CTA_GITHUB_TOKEN: ${CTA_GITHUB_TOKEN:-}
+      CTA_LOCAL__BASE_URL: ${CTA_LOCAL__BASE_URL:-http://host.docker.internal:11434/v1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    ports:
+      - "${CTA_API_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  postgres-data:
+  qdrant-data:
