@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     )
     api: OpenAICompatibleProfile | None = None
     selfhosted: OpenAICompatibleProfile | None = None
+    github_token: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:

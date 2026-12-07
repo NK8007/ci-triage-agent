@@ -19,6 +19,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
+    "httpx>=0.28,<1",
     "langgraph>=1.0.5,<2",
     "langgraph-checkpoint-sqlite>=3.0.0,<4",
     "openai>=2.9.0,<4",
@@ -46,6 +47,7 @@ dev = [
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.3,<2",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.4",
 ]
@@ -83,6 +85,7 @@ torch = { index = "pytorch-cpu" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: needs network access or real API keys (deselect with '-m \"not integration\"')",
 ]
