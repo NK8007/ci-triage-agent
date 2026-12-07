@@ -188,3 +188,37 @@ async def test_rejects_invalid_log_archive() -> None:
         archive = await client._get_bytes("/logs", max_bytes=100)
         with pytest.raises(GitHubClientError, match="invalid log archive"):
             client._extract_log_lines(archive)
+
+
+@pytest.mark.asyncio
+async def test_lists_failed_runs_without_logs() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        assert request.url.params["status"] == "failure"
+        assert request.url.params["branch"] == "dev"
+        return httpx.Response(
+            200,
+            json={
+                "workflow_runs": [
+                    {
+                        "id": 123,
+                        "name": "CI",
+                        "display_title": "Fix CI",
+                        "head_branch": "dev",
+                        "head_sha": "a" * 40,
+                        "html_url": "https://github.com/example/repo/actions/runs/123",
+                        "created_at": "2026-01-01T00:00:00Z",
+                        "updated_at": "2026-01-01T00:01:00Z",
+                    }
+                ]
+            },
+        )
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        runs = await client.list_failed_runs("example/repo", branch="dev", limit=5)
+
+    assert len(runs) == 1
+    assert runs[0].run_id == 123
+    assert calls == ["/repos/example/repo/actions/runs"]

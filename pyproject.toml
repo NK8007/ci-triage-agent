@@ -24,6 +24,7 @@ dependencies = [
     "langgraph>=1.0.5,<2",
     "langgraph-checkpoint-postgres>=3.0,<4",
     "langgraph-checkpoint-sqlite>=3.0.0,<4",
+    "mcp>=1.21,<2",
     "mlflow-skinny>=3.8,<4",
     "openai>=2.9.0,<4",
     "psycopg[binary]>=3.3,<4",
@@ -38,6 +39,7 @@ dependencies = [
 
 [project.scripts]
 cta = "ci_triage_agent.cli:app"
+cta-mcp = "ci_triage_agent.mcp_server:main"
 
 [project.urls]
 Repository = "https://github.com/NK8007/ci-triage-agent"

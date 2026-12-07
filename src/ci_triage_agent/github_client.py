@@ -8,7 +8,7 @@ from types import TracebackType
 from typing import Any
 
 import httpx
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from ci_triage_agent.fixtures import (
     ChangedFile,
@@ -22,6 +22,22 @@ from ci_triage_agent.log_reduction import reduce_log
 
 class GitHubClientError(RuntimeError):
     """A safe, actionable GitHub API failure."""
+
+
+class FailedRunSummary(BaseModel):
+    """Minimal failed workflow-run metadata exposed to MCP clients."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    repository: str = Field(pattern=r"^[^/]+/[^/]+$")
+    run_id: int = Field(gt=0)
+    workflow: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    branch: str = Field(min_length=1)
+    head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    url: str = Field(pattern=r"^https://")
+    created_at: datetime
+    updated_at: datetime
 
 
 class GitHubActionsClient:
@@ -143,6 +159,41 @@ class GitHubActionsClient:
                 for line in codeowners.splitlines()
                 if line.strip() and not line.lstrip().startswith("#")
             ),
+        )
+
+    async def list_failed_runs(
+        self,
+        repository: str,
+        *,
+        branch: str | None = None,
+        limit: int = 10,
+    ) -> tuple[FailedRunSummary, ...]:
+        """List recent failed workflow runs without fetching logs."""
+        owner, name = _split_repository(repository)
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100")
+        params = {"status": "failure", "per_page": str(limit)}
+        if branch is not None:
+            if not branch.strip():
+                raise ValueError("branch must not be blank")
+            params["branch"] = branch
+        payload = await self._get_json(
+            f"/repos/{owner}/{name}/actions/runs",
+            params=params,
+        )
+        return tuple(
+            FailedRunSummary(
+                repository=repository,
+                run_id=int(run["id"]),
+                workflow=str(run["name"]),
+                title=str(run["display_title"]),
+                branch=str(run["head_branch"]),
+                head_sha=str(run["head_sha"]),
+                url=str(run["html_url"]),
+                created_at=_parse_datetime(str(run["created_at"])),
+                updated_at=_parse_datetime(str(run["updated_at"])),
+            )
+            for run in payload.get("workflow_runs", ())
         )
 
     async def _get_json(
