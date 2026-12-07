@@ -10,6 +10,7 @@ from rich.panel import Panel
 
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
+from ci_triage_agent.evaluation import evaluate_retrieval, write_evaluation_report
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
 from ci_triage_agent.graph import resume_triage, start_triage
 from ci_triage_agent.indexing import MODEL_ID, MODEL_REVISION, Tokenizer
@@ -63,6 +64,36 @@ def ingest(
     console.print(
         f"[green]Indexed:[/green] {result.document_count} documents, "
         f"{result.chunk_count} chunks -> {result.output_dir}"
+    )
+
+
+@app.command("eval")
+def evaluate(
+    index_dir: Annotated[
+        Path,
+        typer.Argument(help="Persisted index directory.", file_okay=False, resolve_path=True),
+    ],
+    golden: Annotated[
+        Path,
+        typer.Argument(help="JSONL golden dataset.", dir_okay=False, resolve_path=True),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option("--output", dir_okay=False, resolve_path=True),
+    ] = Path("eval/report.json"),
+    k: Annotated[int, typer.Option(min=1)] = 5,
+) -> None:
+    """Evaluate hybrid retrieval against a frozen golden dataset."""
+    report = evaluate_retrieval(
+        index_dir,
+        golden,
+        embeddings=SentenceTransformersEmbeddings(),
+        k=k,
+    )
+    write_evaluation_report(report, output)
+    console.print(
+        f"[green]Recall@{k}:[/green] {report.recall_at_k:.3f} "
+        f"[green]MRR:[/green] {report.mrr:.3f} -> {output}"
     )
 
 

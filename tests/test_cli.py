@@ -197,3 +197,33 @@ def test_cli_ingest_builds_index_without_loading_model(
 
     assert result.exit_code == 0, result.output
     assert "Indexed: 1 documents, 1 chunks" in result.output
+
+
+def test_cli_eval_writes_report(tmp_path: Path, monkeypatch: Any) -> None:
+    report = SimpleNamespace(
+        recall_at_k=0.75,
+        mrr=0.5,
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.cli.evaluate_retrieval",
+        lambda *args, **kwargs: report,
+    )
+    written: list[Path] = []
+    monkeypatch.setattr(
+        "ci_triage_agent.cli.write_evaluation_report",
+        lambda current, path: written.append(path),
+    )
+    result = RUNNER.invoke(
+        app,
+        [
+            "eval",
+            str(tmp_path / "index"),
+            str(tmp_path / "golden.jsonl"),
+            "--output",
+            str(tmp_path / "report.json"),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Recall@5: 0.750" in result.output
+    assert written == [tmp_path / "report.json"]
