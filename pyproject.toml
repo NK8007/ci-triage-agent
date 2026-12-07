@@ -24,6 +24,7 @@ dependencies = [
     "openai>=2.9.0,<4",
     "pydantic>=2.12.5,<3",
     "pydantic-settings>=2.12.0,<3",
+    "qdrant-client>=1.15,<2",
     "sentence-transformers>=5.1,<6",
     "torch>=2.15.0,<3",
     "typer>=0.20.1,<1",
