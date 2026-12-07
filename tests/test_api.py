@@ -1,0 +1,138 @@
+from pathlib import Path
+
+import httpx
+import pytest
+
+from ci_triage_agent.api import ApiDependencies, create_app
+from ci_triage_agent.fixtures import load_fixture
+from ci_triage_agent.github_client import GitHubClientError
+from ci_triage_agent.review import ReviewAction
+from ci_triage_agent.triage_model import FakeTriageModel
+
+FIXTURE_PATH = Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
+
+
+@pytest.mark.asyncio
+async def test_start_and_approve_triage(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        started = await client.post(
+            "/triage",
+            json={
+                "repository": fixture.source.repository,
+                "run_id": fixture.source.run_id,
+                "fixture": fixture.model_dump(mode="json"),
+            },
+        )
+
+        assert started.status_code == 202
+        assert started.json()["awaiting_review"] is True
+        reviewed = await client.post(
+            f"/triage/{started.json()['thread_id']}/review",
+            json={"action": ReviewAction.APPROVE},
+        )
+
+    assert reviewed.status_code == 200
+    assert reviewed.json()["awaiting_review"] is False
+
+
+@pytest.mark.asyncio
+async def test_sse_exposes_review_snapshot(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        started = await client.post(
+            "/triage",
+            json={
+                "repository": fixture.source.repository,
+                "run_id": fixture.source.run_id,
+                "fixture": fixture.model_dump(mode="json"),
+            },
+        )
+        events = await client.get(f"/triage/{started.json()['thread_id']}/events")
+
+    assert events.headers["content-type"].startswith("text/event-stream")
+    assert "event: review" in events.text
+    assert "awaiting_review" in events.text
+
+
+@pytest.mark.asyncio
+async def test_missing_thread_returns_404(tmp_path: Path) -> None:
+    app = create_app(
+        ApiDependencies(database_path=tmp_path / "api.sqlite", model=FakeTriageModel())
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        reviewed = await client.post(
+            "/triage/missing/review",
+            json={"action": ReviewAction.APPROVE},
+        )
+
+    assert reviewed.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_health() -> None:
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/health")
+
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.asyncio
+async def test_start_maps_github_errors_to_422(tmp_path: Path) -> None:
+    class FailingClient:
+        def __init__(self, token: object) -> None:
+            del token
+
+        async def __aenter__(self) -> "FailingClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            del args
+
+        async def fetch_fixture(self, repository: str, run_id: int) -> object:
+            del repository, run_id
+            raise GitHubClientError("run unavailable")
+
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+            github_factory=FailingClient,
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post(
+            "/triage",
+            json={"repository": "example/repo", "run_id": 42},
+        )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "run unavailable"}

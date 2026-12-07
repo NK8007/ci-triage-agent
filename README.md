@@ -71,6 +71,21 @@ currently reports Recall@5 and MRR of 1.000.
 
 The earlier triage-only demonstration remains available as `examples/offline-demo.ps1`.
 
+## HTTP API
+
+Run the service locally:
+
+```sh
+uv run uvicorn ci_triage_agent.api:app
+```
+
+- `POST /triage` starts a run and returns a review snapshot;
+- `GET /triage/{thread_id}/events` exposes SSE status/review events;
+- `POST /triage/{thread_id}/review` accepts `approve`, `edit`, or `reject`.
+
+Online starts use `CTA_GITHUB_TOKEN`; tests can supply a frozen fixture directly and never access
+GitHub. The service does not publish diagnoses.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
