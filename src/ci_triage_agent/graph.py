@@ -15,17 +15,23 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 
 from ci_triage_agent.codeowners import CodeOwners
+from ci_triage_agent.embeddings import EmbeddingsProvider
 from ci_triage_agent.fixtures import TriageFixture
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path, reduce_log
 from ci_triage_agent.models import FailureCategory, TriageResult
+from ci_triage_agent.retrieval import HybridRetriever, search_similar_issues
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewRequest, ReviewSnapshot
 from ci_triage_agent.triage_model import TriageModel
+from ci_triage_agent.vector_store import SearchResult
 
 _CHECKPOINT_TYPES = (
     ("ci_triage_agent.fixtures", "TriageFixture"),
     ("ci_triage_agent.log_reduction", "ReducedLog"),
     ("ci_triage_agent.models", "FailureCategory"),
     ("ci_triage_agent.models", "TriageResult"),
+    ("ci_triage_agent.indexing", "DocumentSource"),
+    ("ci_triage_agent.indexing", "TextChunk"),
+    ("ci_triage_agent.vector_store", "SearchResult"),
     ("ci_triage_agent.review", "ReviewAction"),
     ("ci_triage_agent.review", "ReviewDecision"),
 )
@@ -38,6 +44,7 @@ class TriageState(TypedDict):
     reduced_log: NotRequired[ReducedLog]
     category: NotRequired[FailureCategory]
     investigation_context: NotRequired[tuple[str, ...]]
+    retrieval_results: NotRequired[tuple[SearchResult, ...]]
     owner: NotRequired[str | None]
     result: NotRequired[TriageResult]
     review: NotRequired[ReviewDecision]
@@ -48,13 +55,19 @@ def build_triage_graph(
     model: TriageModel,
     *,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
 ) -> CompiledStateGraph[TriageState, None, TriageState, TriageState]:
     """Build the bounded v0.1 triage graph."""
+    _validate_retrieval(retriever, embeddings)
     builder = StateGraph(TriageState)
     builder.add_node("fetch_run", _fetch_run)
     builder.add_node("extract_errors", _extract_errors)
     builder.add_node("classify", lambda state: _classify(state, model))
-    builder.add_node("investigate", _investigate)
+    builder.add_node(
+        "investigate",
+        lambda state: _investigate(state, retriever, embeddings),
+    )
     builder.add_node("diagnose", lambda state: _diagnose(state, model))
     builder.add_node("human_review", _human_review)
 
@@ -63,7 +76,7 @@ def build_triage_graph(
     builder.add_edge("extract_errors", "classify")
     builder.add_conditional_edges(
         "classify",
-        _route_after_classification,
+        lambda state: _route_after_classification(state, bool(retriever)),
         {"investigate": "investigate", "diagnose": "diagnose"},
     )
     builder.add_edge("investigate", "diagnose")
@@ -81,6 +94,8 @@ def run_triage(
     model: TriageModel,
     *,
     recursion_limit: int = 12,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
 ) -> TriageResult:
     """Run the graph and return its structured diagnosis."""
     if recursion_limit < 1:
@@ -93,6 +108,8 @@ def run_triage(
             database_path=database_path,
             thread_id="automatic-review",
             recursion_limit=recursion_limit,
+            retriever=retriever,
+            embeddings=embeddings,
         )
         approved = resume_triage(
             model,
@@ -100,6 +117,8 @@ def run_triage(
             thread_id=snapshot.thread_id,
             decision=ReviewDecision(action=ReviewAction.APPROVE),
             recursion_limit=recursion_limit,
+            retriever=retriever,
+            embeddings=embeddings,
         )
     return approved.result
 
@@ -111,6 +130,8 @@ def start_triage(
     database_path: Path,
     thread_id: str | None = None,
     recursion_limit: int = 12,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
 ) -> ReviewSnapshot:
     """Start triage and persist state when human review is reached."""
     if recursion_limit < 1:
@@ -122,6 +143,8 @@ def start_triage(
         active_thread_id,
         {"fixture": fixture},
         recursion_limit,
+        retriever,
+        embeddings,
     )
     return _review_snapshot(active_thread_id, output)
 
@@ -133,6 +156,8 @@ def resume_triage(
     thread_id: str,
     decision: ReviewDecision,
     recursion_limit: int = 12,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
 ) -> ReviewSnapshot:
     """Resume a persisted run with a validated human-review decision."""
     if recursion_limit < 1:
@@ -145,6 +170,8 @@ def resume_triage(
         thread_id,
         Command(resume=decision.model_dump(mode="json")),
         recursion_limit,
+        retriever,
+        embeddings,
     )
     return _review_snapshot(thread_id, output)
 
@@ -174,13 +201,20 @@ def _classify(
     return {"category": model.classify(state["reduced_log"])}
 
 
-def _route_after_classification(state: TriageState) -> str:
-    if state["category"] in {FailureCategory.LINT, FailureCategory.FORMAT}:
+def _route_after_classification(state: TriageState, has_retriever: bool) -> str:
+    if not has_retriever and state["category"] in {
+        FailureCategory.LINT,
+        FailureCategory.FORMAT,
+    }:
         return "diagnose"
     return "investigate"
 
 
-def _investigate(state: TriageState) -> dict[str, tuple[str, ...]]:
+def _investigate(
+    state: TriageState,
+    retriever: HybridRetriever | None,
+    embeddings: EmbeddingsProvider | None,
+) -> dict[str, tuple[str, ...] | tuple[SearchResult, ...]]:
     fixture = state["fixture"]
     context = [
         f"changed files: {', '.join(item.path for item in fixture.changed_files)}",
@@ -188,7 +222,24 @@ def _investigate(state: TriageState) -> dict[str, tuple[str, ...]]:
     ]
     if feedback := state.get("review_feedback"):
         context.append(f"review feedback: {feedback}")
-    return {"investigation_context": tuple(context)}
+    output: dict[str, tuple[str, ...] | tuple[SearchResult, ...]] = {
+        "investigation_context": tuple(context)
+    }
+    if retriever is not None and embeddings is not None:
+        query = " ".join(
+            (
+                fixture.source.title,
+                *state["reduced_log"].error_signatures,
+                *state["reduced_log"].lines,
+            )
+        )
+        output["retrieval_results"] = search_similar_issues(
+            retriever,
+            embeddings,
+            query,
+            repository=fixture.source.repository,
+        )
+    return output
 
 
 def _diagnose(
@@ -213,6 +264,7 @@ def _diagnose(
             state["category"],
             owner,
             state.get("review_feedback"),
+            state.get("retrieval_results", ()),
         ),
     }
 
@@ -245,12 +297,19 @@ def _invoke_persisted_graph(
     thread_id: str,
     input_value: TriageState | Command[Any],
     recursion_limit: int,
+    retriever: HybridRetriever | None,
+    embeddings: EmbeddingsProvider | None,
 ) -> TriageState:
     database_path.parent.mkdir(parents=True, exist_ok=True)
     serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
     with closing(sqlite3.connect(str(database_path), check_same_thread=False)) as connection:
         checkpointer = SqliteSaver(connection, serde=serializer)
-        graph = build_triage_graph(model, checkpointer=checkpointer)
+        graph = build_triage_graph(
+            model,
+            checkpointer=checkpointer,
+            retriever=retriever,
+            embeddings=embeddings,
+        )
         return cast(
             "TriageState",
             graph.invoke(
@@ -269,3 +328,11 @@ def _review_snapshot(thread_id: str, state: TriageState) -> ReviewSnapshot:
         awaiting_review=bool(state.get("__interrupt__")),
         result=state["result"],
     )
+
+
+def _validate_retrieval(
+    retriever: HybridRetriever | None,
+    embeddings: EmbeddingsProvider | None,
+) -> None:
+    if (retriever is None) != (embeddings is None):
+        raise ValueError("retriever and embeddings must be provided together")

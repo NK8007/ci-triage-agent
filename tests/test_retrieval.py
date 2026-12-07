@@ -9,7 +9,7 @@ from ci_triage_agent.indexing import (
     TextChunk,
     corpus_version,
 )
-from ci_triage_agent.retrieval import BM25Index, HybridRetriever
+from ci_triage_agent.retrieval import BM25Index, HybridRetriever, search_similar_issues
 from ci_triage_agent.vector_store import QdrantVectorStore
 
 
@@ -121,6 +121,33 @@ def test_rrf_uses_filters_in_both_sources(
     )
 
     assert [item.chunk.chunk_id for item in results] == ["airflow:0"]
+
+
+def test_search_similar_issues_is_read_only_and_repository_scoped(
+    manifest: IndexManifest,
+    chunks: Sequence[TextChunk],
+) -> None:
+    retriever = HybridRetriever(QdrantVectorStore(manifest))
+    retriever.upsert(chunks, (_vector(0), _vector(1), _vector(2)))
+
+    class QueryEmbeddings:
+        def embed_documents(self, texts: Sequence[str]) -> tuple[tuple[float, ...], ...]:
+            del texts
+            return ()
+
+        def embed_queries(self, texts: Sequence[str]) -> tuple[tuple[float, ...], ...]:
+            assert len(texts) == 1
+            return (_vector(0),)
+
+    results = search_similar_issues(
+        retriever,
+        QueryEmbeddings(),
+        "undefined package",
+        repository="apache/airflow",
+    )
+
+    assert [item.chunk.chunk_id for item in results] == ["airflow:0"]
+    assert retriever.dense_store.count() == 3
 
 
 def test_rrf_is_deterministic_for_ties(

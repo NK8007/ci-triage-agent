@@ -48,6 +48,16 @@ uv run cta eval data/index eval/golden.jsonl
 
 The JSON report includes the index manifest, `recall@k`, MRR, and per-query retrieved chunk IDs.
 
+To augment diagnosis with indexed similar issues, pass an index to triage:
+
+```sh
+uv run cta triage home-assistant/core 47639557296 --index-dir data/index
+```
+
+Retrieval is optional and read-only. Without `--index-dir`, triage preserves the original v0.1 path.
+Retrieved text is treated as untrusted supporting context, while evidence retains its source URL and
+attribution.
+
 For a one-command non-interactive demonstration on PowerShell:
 
 ```powershell

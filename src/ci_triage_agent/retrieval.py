@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
-from ci_triage_agent.embeddings import Embedding
+from ci_triage_agent.embeddings import Embedding, EmbeddingsProvider
 from ci_triage_agent.indexing import TextChunk
 from ci_triage_agent.vector_store import QdrantVectorStore, SearchResult
 
@@ -172,6 +172,29 @@ class HybridRetriever:
         return tuple(
             SearchResult(score=scores[chunk_id], chunk=chunks[chunk_id]) for chunk_id in ranked
         )
+
+
+def search_similar_issues(
+    retriever: HybridRetriever,
+    embeddings: EmbeddingsProvider,
+    query: str,
+    *,
+    repository: str,
+    limit: int = 3,
+) -> tuple[SearchResult, ...]:
+    """Search issue chunks with one read-only query embedding."""
+    if not query.strip():
+        raise ValueError("query must not be blank")
+    query_vectors = embeddings.embed_queries((query,))
+    if len(query_vectors) != 1:
+        raise ValueError("embedding provider returned an unexpected query count")
+    return retriever.search(
+        query,
+        query_vectors[0],
+        limit=limit,
+        repository=repository,
+        source_type="issue",
+    )
 
 
 def _tokenize(text: str) -> tuple[str, ...]:

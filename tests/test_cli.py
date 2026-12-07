@@ -227,3 +227,51 @@ def test_cli_eval_writes_report(tmp_path: Path, monkeypatch: Any) -> None:
     assert result.exit_code == 0, result.output
     assert "Recall@5: 0.750" in result.output
     assert written == [tmp_path / "report.json"]
+
+
+def test_cli_triage_can_load_optional_retrieval_index(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    class EmptyRetriever:
+        def search(
+            self,
+            query: str,
+            query_vector: tuple[float, ...],
+            **kwargs: object,
+        ) -> tuple[Any, ...]:
+            del query, query_vector, kwargs
+            return ()
+
+    class QueryEmbeddings:
+        def embed_queries(self, texts: object) -> tuple[tuple[float, ...], ...]:
+            del texts
+            return ((1.0, *([0.0] * 767)),)
+
+    monkeypatch.setattr("ci_triage_agent.cli.load_retriever", lambda path: EmptyRetriever())
+    monkeypatch.setattr(
+        "ci_triage_agent.cli.SentenceTransformersEmbeddings",
+        QueryEmbeddings,
+    )
+
+    result = RUNNER.invoke(
+        app,
+        [
+            "triage",
+            "home-assistant/core",
+            "47639557296",
+            "--fixture-dir",
+            str(FIXTURE_DIR),
+            "--database",
+            str(tmp_path / "triage.sqlite"),
+            "--reports-dir",
+            str(tmp_path / "reports"),
+            "--index-dir",
+            str(tmp_path / "index"),
+            "--decision",
+            "approve",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "reports" / "home-assistant-core-47639557296.md").is_file()
