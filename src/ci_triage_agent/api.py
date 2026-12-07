@@ -10,10 +10,15 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ci_triage_agent.config import Settings
+from ci_triage_agent.config import CheckpointBackend, Settings
 from ci_triage_agent.fixtures import TriageFixture
 from ci_triage_agent.github_client import GitHubActionsClient, GitHubClientError
-from ci_triage_agent.graph import resume_triage, start_triage
+from ci_triage_agent.graph import (
+    resume_triage,
+    resume_triage_async,
+    start_triage,
+    start_triage_async,
+)
 from ci_triage_agent.review import ReviewDecision, ReviewSnapshot
 from ci_triage_agent.triage_model import TriageModel, create_triage_model
 
@@ -94,13 +99,7 @@ def _router() -> Any:
     ) -> TriageStartResponse:
         fixture = payload.fixture or await _fetch_fixture(runtime, payload)
         thread_id = f"{payload.repository.replace('/', '-')}-{payload.run_id}"
-        snapshot = await asyncio.to_thread(
-            start_triage,
-            fixture,
-            runtime.model,
-            database_path=runtime.database_path,
-            thread_id=thread_id,
-        )
+        snapshot = await _start_snapshot(runtime, fixture, thread_id)
         runtime.snapshots[thread_id] = snapshot
         return _response(snapshot)
 
@@ -112,13 +111,7 @@ def _router() -> Any:
     ) -> ReviewResponse:
         if thread_id not in runtime.snapshots:
             raise HTTPException(status_code=404, detail="triage thread not found")
-        snapshot = await asyncio.to_thread(
-            resume_triage,
-            runtime.model,
-            database_path=runtime.database_path,
-            thread_id=thread_id,
-            decision=decision,
-        )
+        snapshot = await _resume_snapshot(runtime, thread_id, decision)
         runtime.snapshots[thread_id] = snapshot
         return _review_response(snapshot)
 
@@ -141,6 +134,52 @@ def _router() -> Any:
 
 def _runtime(request: Request) -> ApiDependencies:
     return cast("ApiDependencies", request.app.state.runtime)
+
+
+async def _start_snapshot(
+    runtime: ApiDependencies,
+    fixture: TriageFixture,
+    thread_id: str,
+) -> ReviewSnapshot:
+    if runtime.settings.checkpoint_backend is CheckpointBackend.POSTGRES:
+        if runtime.settings.database_url is None:
+            raise RuntimeError("postgres backend requires database_url")
+        return await start_triage_async(
+            fixture,
+            runtime.model,
+            database_url=runtime.settings.database_url.get_secret_value(),
+            thread_id=thread_id,
+        )
+    return await asyncio.to_thread(
+        start_triage,
+        fixture,
+        runtime.model,
+        database_path=runtime.database_path,
+        thread_id=thread_id,
+    )
+
+
+async def _resume_snapshot(
+    runtime: ApiDependencies,
+    thread_id: str,
+    decision: ReviewDecision,
+) -> ReviewSnapshot:
+    if runtime.settings.checkpoint_backend is CheckpointBackend.POSTGRES:
+        if runtime.settings.database_url is None:
+            raise RuntimeError("postgres backend requires database_url")
+        return await resume_triage_async(
+            runtime.model,
+            database_url=runtime.settings.database_url.get_secret_value(),
+            thread_id=thread_id,
+            decision=decision,
+        )
+    return await asyncio.to_thread(
+        resume_triage,
+        runtime.model,
+        database_path=runtime.database_path,
+        thread_id=thread_id,
+        decision=decision,
+    )
 
 
 async def _fetch_fixture(

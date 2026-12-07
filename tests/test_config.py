@@ -2,6 +2,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from ci_triage_agent.config import (
+    CheckpointBackend,
     OpenAICompatibleProfile,
     ProviderProfileName,
     Settings,
@@ -60,3 +61,12 @@ def test_remote_profiles_require_explicit_configuration(
 ) -> None:
     with pytest.raises(ValidationError, match=f"the {profile.value} profile requires"):
         Settings(profile=profile)
+
+
+def test_default_checkpoint_backend_is_sqlite() -> None:
+    assert Settings().checkpoint_backend is CheckpointBackend.SQLITE
+
+
+def test_postgres_checkpoint_requires_database_url() -> None:
+    with pytest.raises(ValidationError, match="requires database_url"):
+        Settings(checkpoint_backend=CheckpointBackend.POSTGRES)
