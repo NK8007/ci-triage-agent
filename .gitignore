@@ -34,6 +34,7 @@ mlruns/
 mlartifacts/
 reports/
 .cta/
+docker-compose.override.yml
 
 # Editors and operating systems
 .vscode/

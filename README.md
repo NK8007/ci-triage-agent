@@ -96,6 +96,18 @@ CTA_DATABASE_URL=postgresql://user:password@host:5432/ci_triage_agent
 The service initializes the LangGraph PostgreSQL tables on first use and resumes interrupted
 reviews through the same `thread_id`.
 
+## Docker Compose
+
+Start the local service stack:
+
+```powershell
+.\scripts\start-stack.ps1
+```
+
+The stack provides API on port 8000, PostgreSQL for checkpoints, and persistent Qdrant storage.
+Override development values through `.env`; the defaults are intentionally local-only. Stop it
+with `docker compose down`. Add `--volumes` only when the local databases should be discarded.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
