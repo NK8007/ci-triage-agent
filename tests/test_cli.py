@@ -1,4 +1,7 @@
+import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 from typer.testing import CliRunner
 
@@ -140,3 +143,57 @@ def test_cli_rejects_unknown_fixture(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "no fixture found" in result.output
+
+
+def test_cli_ingest_builds_index_without_loading_model(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text(
+        json.dumps(
+            {
+                "document_id": "doc-1",
+                "title": "Example",
+                "text": "CI failure",
+                "source": {
+                    "repository": "home-assistant/core",
+                    "url": "https://github.com/home-assistant/core/issues/1",
+                    "source_type": "issue",
+                    "license": "MIT",
+                    "attribution": "Home Assistant project",
+                    "revision": "abc123",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "transformers.AutoTokenizer.from_pretrained",
+        lambda *args, **kwargs: object(),
+    )
+
+    def fake_ingest(
+        corpus_path: Path,
+        output_path: Path,
+        **kwargs: object,
+    ) -> SimpleNamespace:
+        assert corpus_path == corpus
+        assert output_path == tmp_path / "index"
+        assert "tokenizer" in kwargs
+        assert "embeddings" in kwargs
+        return SimpleNamespace(
+            document_count=1,
+            chunk_count=1,
+            output_dir=str(output_path),
+        )
+
+    monkeypatch.setattr("ci_triage_agent.cli.ingest_corpus", fake_ingest)
+
+    result = RUNNER.invoke(
+        app,
+        ["ingest", str(corpus), "--output", str(tmp_path / "index")],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Indexed: 1 documents, 1 chunks" in result.output
