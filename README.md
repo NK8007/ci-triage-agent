@@ -108,6 +108,18 @@ The stack provides API on port 8000, PostgreSQL for checkpoints, and persistent 
 Override development values through `.env`; the defaults are intentionally local-only. Stop it
 with `docker compose down`. Add `--volumes` only when the local databases should be discarded.
 
+## MCP
+
+Run the read-only MCP server over stdio:
+
+```sh
+uv run cta-mcp
+```
+
+The server currently exposes `list_failed_runs(repository, branch, limit)`. It does not read full
+logs, approve diagnoses, or publish repository data. `CTA_GITHUB_TOKEN` is optional for public
+repositories.
+
 ## Optional tracing
 
 Enable privacy-preserving MLflow traces with:
