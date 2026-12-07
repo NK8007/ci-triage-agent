@@ -22,6 +22,7 @@ from ci_triage_agent.log_reduction import ReducedLog, extract_error_path, reduce
 from ci_triage_agent.models import FailureCategory, TriageResult
 from ci_triage_agent.retrieval import HybridRetriever, search_similar_issues
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewRequest, ReviewSnapshot
+from ci_triage_agent.tracing import MlflowTracingModel
 from ci_triage_agent.triage_model import TriageModel
 from ci_triage_agent.vector_store import SearchResult
 
@@ -67,10 +68,10 @@ def build_triage_graph(
     builder.add_node("classify", lambda state: _classify(state, model))
     builder.add_node(
         "investigate",
-        lambda state: _investigate(state, retriever, embeddings),
+        lambda state: _trace_investigation(state, model, retriever, embeddings),
     )
     builder.add_node("diagnose", lambda state: _diagnose(state, model))
-    builder.add_node("human_review", _human_review)
+    builder.add_node("human_review", lambda state: _human_review(state, model))
 
     builder.add_edge(START, "fetch_run")
     builder.add_edge("fetch_run", "extract_errors")
@@ -296,6 +297,27 @@ def _investigate(
     return output
 
 
+def _trace_investigation(
+    state: TriageState,
+    model: TriageModel,
+    retriever: HybridRetriever | None,
+    embeddings: EmbeddingsProvider | None,
+) -> dict[str, tuple[str, ...] | tuple[SearchResult, ...]]:
+    def operation() -> dict[str, tuple[str, ...] | tuple[SearchResult, ...]]:
+        return _investigate(state, retriever, embeddings)
+
+    if isinstance(model, MlflowTracingModel):
+        return model.trace_operation(
+            "investigate",
+            operation,
+            attributes={
+                "category": state["category"].value,
+                "retrieval_enabled": retriever is not None,
+            },
+        )
+    return operation()
+
+
 def _diagnose(
     state: TriageState,
     model: TriageModel,
@@ -325,20 +347,24 @@ def _diagnose(
 
 def _human_review(
     state: TriageState,
+    model: TriageModel | None = None,
 ) -> dict[str, str | TriageResult | ReviewDecision]:
     decision = ReviewDecision.model_validate(
         interrupt(ReviewRequest(result=state["result"]).model_dump(mode="json"))
     )
+    if isinstance(model, MlflowTracingModel):
+        model.trace_operation(
+            "human_review",
+            lambda: decision.action.value,
+            attributes={"action": decision.action.value},
+        )
     if decision.action is ReviewAction.APPROVE:
         return {"review": decision}
     if decision.action is ReviewAction.EDIT:
         if decision.result is None:
             raise RuntimeError("validated edit is missing its result")
         return {"review": decision, "result": decision.result}
-    return {
-        "review": decision,
-        "review_feedback": cast("str", decision.feedback),
-    }
+    return {"review": decision, "review_feedback": cast("str", decision.feedback)}
 
 
 def _route_after_review(state: TriageState) -> str:

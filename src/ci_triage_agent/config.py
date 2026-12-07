@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     github_token: SecretStr | None = None
     checkpoint_backend: CheckpointBackend = CheckpointBackend.SQLITE
     database_url: SecretStr | None = None
+    tracing_enabled: bool = False
+    mlflow_tracking_uri: str | None = None
+    mlflow_experiment: str = "ci-triage-agent"
+    input_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
+    output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:
