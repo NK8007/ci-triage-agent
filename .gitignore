@@ -28,6 +28,7 @@ htmlcov/
 *.sqlite3
 *.db
 qdrant_storage/
+data/index/
 mlruns/
 mlartifacts/
 reports/

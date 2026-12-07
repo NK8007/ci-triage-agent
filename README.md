@@ -23,6 +23,23 @@ The command pauses for an `approve`, `edit`, or `reject` decision. Approving or 
 diagnosis writes a local report under `reports/`; it does not publish anything outside the machine.
 Rejected diagnoses return to investigation with the supplied feedback.
 
+## Ingest a corpus
+
+The v0.2 ingest command accepts one JSON document per line:
+
+```json
+{"document_id":"example-1","title":"CI timeout","text":"A frozen public failure excerpt.","source":{"repository":"home-assistant/core","url":"https://github.com/home-assistant/core/issues/1","source_type":"issue","license":"MIT","attribution":"Home Assistant project","revision":"abc123"}}
+```
+
+Build a local index with:
+
+```sh
+uv run cta ingest data/corpus.jsonl --output data/index
+```
+
+The command writes `manifest.json`, `documents.jsonl`, `chunks.jsonl`, and `embeddings.jsonl`.
+Opening an index rejects stale corpus digests or mismatched chunk/vector IDs.
+
 For a one-command non-interactive demonstration on PowerShell:
 
 ```powershell

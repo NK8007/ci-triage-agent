@@ -2,15 +2,18 @@
 
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
 
 from ci_triage_agent.config import Settings
+from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
 from ci_triage_agent.graph import resume_triage, start_triage
+from ci_triage_agent.indexing import MODEL_ID, MODEL_REVISION, Tokenizer
+from ci_triage_agent.ingest import ingest_corpus
 from ci_triage_agent.models import TriageResult
 from ci_triage_agent.reports import write_report
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
@@ -31,6 +34,36 @@ class ReviewInput(StrEnum):
 @app.callback()
 def main() -> None:
     """Triage failed GitHub Actions runs."""
+
+
+@app.command()
+def ingest(
+    corpus: Annotated[
+        Path,
+        typer.Argument(help="JSONL corpus file.", dir_okay=False, resolve_path=True),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option("--output", file_okay=False, resolve_path=True),
+    ] = Path("data/index"),
+) -> None:
+    """Build a local RAG index from an offline JSONL corpus."""
+    from transformers import AutoTokenizer
+
+    tokenizer = cast(
+        "Tokenizer",
+        AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION),
+    )
+    result = ingest_corpus(
+        corpus,
+        output,
+        tokenizer=tokenizer,
+        embeddings=SentenceTransformersEmbeddings(),
+    )
+    console.print(
+        f"[green]Indexed:[/green] {result.document_count} documents, "
+        f"{result.chunk_count} chunks -> {result.output_dir}"
+    )
 
 
 @app.command()
