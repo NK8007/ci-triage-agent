@@ -13,6 +13,7 @@ from ci_triage_agent.config import (
 from ci_triage_agent.fixtures import TriageFixture
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path
 from ci_triage_agent.models import Evidence, FailureCategory, TriageResult
+from ci_triage_agent.tracing import MlflowTracingModel, ModelUsage
 from ci_triage_agent.vector_store import SearchResult
 
 _ModelOutput = TypeVar("_ModelOutput", bound=BaseModel)
@@ -105,6 +106,7 @@ class OpenAICompatibleTriageModel:
             api_key=profile.api_key.get_secret_value() if profile.api_key else "not-required",
             timeout=profile.timeout_seconds,
         )
+        self.last_usage: ModelUsage | None = None
 
     def classify(self, reduced_log: ReducedLog) -> FailureCategory:
         prompt = (
@@ -142,6 +144,7 @@ class OpenAICompatibleTriageModel:
         return self._complete(prompt, TriageResult)
 
     def _complete(self, prompt: str, output_type: type[_ModelOutput]) -> _ModelOutput:
+        self.last_usage = None
         completion = self._client.chat.completions.create(
             model=self._profile.model,
             messages=[
@@ -156,6 +159,16 @@ class OpenAICompatibleTriageModel:
             temperature=0,
         )
         content = completion.choices[0].message.content
+        usage = getattr(completion, "usage", None)
+        self.last_usage = (
+            ModelUsage(
+                model=self._profile.model,
+                input_tokens=usage.prompt_tokens,
+                output_tokens=usage.completion_tokens,
+            )
+            if usage is not None
+            else None
+        )
         if not content:
             raise ValueError("model returned an empty structured response")
         return output_type.model_validate_json(content)
@@ -164,8 +177,18 @@ class OpenAICompatibleTriageModel:
 def create_triage_model(settings: Settings) -> TriageModel:
     """Create a model adapter for the selected provider profile."""
     if settings.profile is ProviderProfileName.FAKE:
-        return FakeTriageModel()
-    profile = settings.active_profile
-    if isinstance(profile, OpenAICompatibleProfile):
-        return OpenAICompatibleTriageModel(profile)
-    raise TypeError(f"unsupported provider profile: {settings.profile.value}")
+        model: TriageModel = FakeTriageModel()
+    else:
+        profile = settings.active_profile
+        if not isinstance(profile, OpenAICompatibleProfile):
+            raise TypeError(f"unsupported provider profile: {settings.profile.value}")
+        model = OpenAICompatibleTriageModel(profile)
+    if not settings.tracing_enabled:
+        return model
+    return MlflowTracingModel(
+        model,
+        tracking_uri=settings.mlflow_tracking_uri,
+        experiment=settings.mlflow_experiment,
+        input_cost_per_million_tokens=settings.input_cost_per_million_tokens,
+        output_cost_per_million_tokens=settings.output_cost_per_million_tokens,
+    )

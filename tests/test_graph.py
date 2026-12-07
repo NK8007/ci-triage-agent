@@ -115,7 +115,8 @@ def test_openai_adapter_validates_structured_response(
         def create(self, **kwargs: Any) -> Any:
             calls.append(kwargs)
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content='{"category":"lint"}'))]
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"category":"lint"}'))],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=3),
             )
 
     stub_client = SimpleNamespace(
@@ -143,6 +144,9 @@ def test_openai_adapter_validates_structured_response(
     assert category is FailureCategory.LINT
     assert calls[0]["model"] == "triage-model"
     assert calls[0]["response_format"] == {"type": "json_object"}
+    assert model.last_usage is not None
+    assert model.last_usage.input_tokens == 10
+    assert model.last_usage.output_tokens == 3
 
 
 def test_graph_interrupts_and_resumes_approval_from_sqlite(tmp_path: Path) -> None:

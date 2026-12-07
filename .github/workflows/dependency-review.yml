@@ -26,4 +26,4 @@ jobs:
             MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD,
             PSF-2.0, Python-2.0, Python-2.0.1, MPL-2.0, Unlicense, CC0-1.0,
             Zlib, BSL-1.0, CNRI-Python, Apache-2.0 WITH LLVM-exception,
-            LicenseRef-scancode-protobuf, LGPL-3.0-only
+            LicenseRef-scancode-protobuf, LGPL-3.0-only, BSD-2-Clause-Views

@@ -108,6 +108,21 @@ The stack provides API on port 8000, PostgreSQL for checkpoints, and persistent 
 Override development values through `.env`; the defaults are intentionally local-only. Stop it
 with `docker compose down`. Add `--volumes` only when the local databases should be discarded.
 
+## Optional tracing
+
+Enable privacy-preserving MLflow traces with:
+
+```dotenv
+CTA_TRACING_ENABLED=true
+CTA_MLFLOW_TRACKING_URI=http://localhost:5000
+CTA_MLFLOW_EXPERIMENT=ci-triage-agent
+```
+
+Traces record operation type, latency, category, token counts, confidence and estimated cost. They
+do not record logs, prompts, review feedback or retrieved text. Set input/output token prices per
+million tokens with `CTA_INPUT_COST_PER_MILLION_TOKENS` and
+`CTA_OUTPUT_COST_PER_MILLION_TOKENS`.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
