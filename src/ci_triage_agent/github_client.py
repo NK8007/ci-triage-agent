@@ -17,7 +17,7 @@ from ci_triage_agent.fixtures import (
     FixtureStep,
     TriageFixture,
 )
-from ci_triage_agent.log_reduction import reduce_log
+from ci_triage_agent.log_reduction import ReducedLog, reduce_log
 
 
 class GitHubClientError(RuntimeError):
@@ -195,6 +195,25 @@ class GitHubActionsClient:
             )
             for run in payload.get("workflow_runs", ())
         )
+
+    async def get_log_excerpt(
+        self,
+        repository: str,
+        run_id: int,
+        *,
+        max_lines: int = 40,
+    ) -> ReducedLog:
+        """Fetch and reduce failed-run logs without accessing repository files."""
+        owner, name = _split_repository(repository)
+        if run_id < 1:
+            raise ValueError("run_id must be positive")
+        if max_lines < 1 or max_lines > 100:
+            raise ValueError("max_lines must be between 1 and 100")
+        archive = await self._get_bytes(
+            f"/repos/{owner}/{name}/actions/runs/{run_id}/logs",
+            max_bytes=self._max_log_bytes,
+        )
+        return reduce_log(self._extract_log_lines(archive), max_lines=max_lines)
 
     async def _get_json(
         self,
