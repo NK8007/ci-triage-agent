@@ -11,14 +11,23 @@ from ci_triage_agent.config import (
 )
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
 from ci_triage_agent.graph import resume_triage, run_triage, start_triage
+from ci_triage_agent.indexing import (
+    DocumentSource,
+    IndexDocument,
+    IndexManifest,
+    TextChunk,
+    corpus_version,
+)
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path
 from ci_triage_agent.models import FailureCategory
+from ci_triage_agent.retrieval import HybridRetriever
 from ci_triage_agent.review import ReviewAction, ReviewDecision
 from ci_triage_agent.triage_model import (
     FakeTriageModel,
     OpenAICompatibleTriageModel,
     create_triage_model,
 )
+from ci_triage_agent.vector_store import QdrantVectorStore
 
 FIXTURE_PATH = Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
 
@@ -206,3 +215,67 @@ def test_rejected_review_returns_to_investigation_and_interrupts_again(
     assert retried.result.suggested_steps == (
         "Address the review feedback and inspect the diagnostics.",
     )
+
+
+class StubEmbeddings:
+    def embed_queries(self, texts: object) -> tuple[tuple[float, ...], ...]:
+        del texts
+        values = [0.0] * 768
+        values[0] = 1.0
+        return (tuple(values),)
+
+    def embed_documents(self, texts: object) -> tuple[tuple[float, ...], ...]:
+        del texts
+        return ()
+
+
+def test_graph_uses_retrieval_context_in_diagnosis() -> None:
+    source = DocumentSource(
+        repository="home-assistant/core",
+        url="https://github.com/home-assistant/core/issues/123",
+        source_type="issue",
+        license="MIT",
+        attribution="Public issue #123",
+        revision="abc123",
+    )
+    document = IndexDocument.create(
+        document_id="similar",
+        title="Similar CI failure",
+        text="Undefined Ruff name",
+        source=source,
+    )
+    manifest = IndexManifest(
+        runtime="sentence-transformers",
+        runtime_version="test",
+        corpus_version=corpus_version((document,)),
+    )
+    chunk = TextChunk(
+        chunk_id="similar:0",
+        document_id="similar",
+        index=0,
+        text="Undefined Ruff name",
+        token_count=4,
+        source=source,
+    )
+    vector = StubEmbeddings().embed_queries(())[0]
+    retriever = HybridRetriever(QdrantVectorStore(manifest))
+    retriever.upsert((chunk,), (vector,))
+
+    result = run_triage(
+        load_fixture(FIXTURE_PATH),
+        FakeTriageModel(),
+        retriever=retriever,
+        embeddings=StubEmbeddings(),
+    )
+
+    assert any(item.source == source.url for item in result.evidence)
+    assert any("Public issue #123" in item.detail for item in result.evidence)
+
+
+def test_graph_rejects_partial_retrieval_configuration() -> None:
+    with pytest.raises(ValueError, match="provided together"):
+        run_triage(
+            load_fixture(FIXTURE_PATH),
+            FakeTriageModel(),
+            embeddings=StubEmbeddings(),
+        )

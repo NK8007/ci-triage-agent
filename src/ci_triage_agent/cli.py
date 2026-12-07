@@ -14,7 +14,7 @@ from ci_triage_agent.evaluation import evaluate_retrieval, write_evaluation_repo
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
 from ci_triage_agent.graph import resume_triage, start_triage
 from ci_triage_agent.indexing import MODEL_ID, MODEL_REVISION, Tokenizer
-from ci_triage_agent.ingest import ingest_corpus
+from ci_triage_agent.ingest import ingest_corpus, load_retriever
 from ci_triage_agent.models import TriageResult
 from ci_triage_agent.reports import write_report
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
@@ -126,17 +126,25 @@ def triage(
         typer.Option("--edit-result", dir_okay=False, resolve_path=True),
     ] = None,
     feedback: Annotated[str | None, typer.Option()] = None,
+    index_dir: Annotated[
+        Path | None,
+        typer.Option("--index-dir", file_okay=False, resolve_path=True),
+    ] = None,
 ) -> None:
     """Triage a frozen failed run and stop for human review."""
     fixture = _find_fixture(fixture_dir, repo, run_id)
     settings = Settings()
     model = create_triage_model(settings)
+    retriever = load_retriever(index_dir) if index_dir else None
+    embeddings = SentenceTransformersEmbeddings() if index_dir else None
     active_thread_id = thread_id or f"{repo.replace('/', '-')}-{run_id}"
     snapshot = start_triage(
         fixture,
         model,
         database_path=database,
         thread_id=active_thread_id,
+        retriever=retriever,
+        embeddings=embeddings,
     )
 
     while snapshot.awaiting_review:
@@ -151,6 +159,8 @@ def triage(
             database_path=database,
             thread_id=active_thread_id,
             decision=selected_decision,
+            retriever=retriever,
+            embeddings=embeddings,
         )
         decision = None
         edit_result = None
