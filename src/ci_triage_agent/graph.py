@@ -8,6 +8,7 @@ from typing import Any, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -176,6 +177,59 @@ def resume_triage(
     return _review_snapshot(thread_id, output)
 
 
+async def start_triage_async(
+    fixture: TriageFixture,
+    model: TriageModel,
+    *,
+    database_url: str,
+    thread_id: str | None = None,
+    recursion_limit: int = 12,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
+) -> ReviewSnapshot:
+    """Start triage with a shared PostgreSQL checkpointer."""
+    if recursion_limit < 1:
+        raise ValueError("recursion_limit must be positive")
+    active_thread_id = thread_id or f"run-{fixture.source.run_id}-{uuid4().hex}"
+    output = await _invoke_persisted_graph_async(
+        model,
+        database_url,
+        active_thread_id,
+        {"fixture": fixture},
+        recursion_limit,
+        retriever,
+        embeddings,
+    )
+    return _review_snapshot(active_thread_id, output)
+
+
+async def resume_triage_async(
+    model: TriageModel,
+    *,
+    database_url: str,
+    thread_id: str,
+    decision: ReviewDecision,
+    recursion_limit: int = 12,
+    retriever: HybridRetriever | None = None,
+    embeddings: EmbeddingsProvider | None = None,
+) -> ReviewSnapshot:
+    """Resume a PostgreSQL-backed graph after human review."""
+    if recursion_limit < 1:
+        raise ValueError("recursion_limit must be positive")
+    if not thread_id:
+        raise ValueError("thread_id must not be empty")
+    output = await _invoke_persisted_graph_async(
+        model,
+        database_url,
+        thread_id,
+        Command(resume=decision.model_dump(mode="json")),
+        recursion_limit,
+        retriever,
+        embeddings,
+    )
+    return _review_snapshot(thread_id, output)
+
+
 def _fetch_run(state: TriageState) -> dict[str, TriageFixture]:
     fixture = state["fixture"]
     if fixture.source.conclusion != "failure":
@@ -313,6 +367,39 @@ def _invoke_persisted_graph(
         return cast(
             "TriageState",
             graph.invoke(
+                input_value,
+                config={
+                    "configurable": {"thread_id": thread_id},
+                    "recursion_limit": recursion_limit,
+                },
+            ),
+        )
+
+
+async def _invoke_persisted_graph_async(
+    model: TriageModel,
+    database_url: str,
+    thread_id: str,
+    input_value: TriageState | Command[Any],
+    recursion_limit: int,
+    retriever: HybridRetriever | None,
+    embeddings: EmbeddingsProvider | None,
+) -> TriageState:
+    serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
+    async with AsyncPostgresSaver.from_conn_string(
+        database_url,
+        serde=serializer,
+    ) as checkpointer:
+        await checkpointer.setup()
+        graph = build_triage_graph(
+            model,
+            checkpointer=checkpointer,
+            retriever=retriever,
+            embeddings=embeddings,
+        )
+        return cast(
+            "TriageState",
+            await graph.ainvoke(
                 input_value,
                 config={
                     "configurable": {"thread_id": thread_id},

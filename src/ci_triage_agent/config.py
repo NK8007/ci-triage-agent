@@ -16,6 +16,13 @@ class ProviderProfileName(StrEnum):
     SELFHOSTED = "selfhosted"
 
 
+class CheckpointBackend(StrEnum):
+    """Available graph checkpoint storage."""
+
+    SQLITE = "sqlite"
+    POSTGRES = "postgres"
+
+
 class FakeProfile(BaseModel):
     """Deterministic profile used by tests and ordinary CI."""
 
@@ -61,6 +68,8 @@ class Settings(BaseSettings):
     api: OpenAICompatibleProfile | None = None
     selfhosted: OpenAICompatibleProfile | None = None
     github_token: SecretStr | None = None
+    checkpoint_backend: CheckpointBackend = CheckpointBackend.SQLITE
+    database_url: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:
@@ -69,6 +78,8 @@ class Settings(BaseSettings):
             raise ValueError("the api profile requires api configuration")
         if self.profile is ProviderProfileName.SELFHOSTED and self.selfhosted is None:
             raise ValueError("the selfhosted profile requires selfhosted configuration")
+        if self.checkpoint_backend is CheckpointBackend.POSTGRES and self.database_url is None:
+            raise ValueError("the postgres checkpoint backend requires database_url")
         return self
 
     @property

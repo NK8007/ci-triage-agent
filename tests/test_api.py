@@ -1,11 +1,17 @@
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from ci_triage_agent.api import ApiDependencies, create_app
+from ci_triage_agent.config import CheckpointBackend, Settings
 from ci_triage_agent.fixtures import load_fixture
 from ci_triage_agent.github_client import GitHubClientError
+from ci_triage_agent.log_reduction import reduce_log
+from ci_triage_agent.models import FailureCategory
 from ci_triage_agent.review import ReviewAction
 from ci_triage_agent.triage_model import FakeTriageModel
 
@@ -136,3 +142,55 @@ async def test_start_maps_github_errors_to_422(tmp_path: Path) -> None:
 
     assert response.status_code == 422
     assert response.json() == {"detail": "run unavailable"}
+
+
+@pytest.mark.asyncio
+async def test_api_uses_async_postgres_checkpoint_backend(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    settings = Settings(
+        checkpoint_backend=CheckpointBackend.POSTGRES,
+        database_url=SecretStr("postgresql://example"),
+    )
+    app = create_app(
+        ApiDependencies(
+            settings=settings,
+            database_path=tmp_path / "unused.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    snapshot = SimpleNamespace(
+        thread_id="example-thread",
+        awaiting_review=True,
+        result=FakeTriageModel().diagnose(
+            fixture,
+            reduce_log(fixture.log_excerpt),
+            FailureCategory.LINT,
+            "@owner",
+        ),
+        model_dump_json=lambda: "{}",
+    )
+
+    async def fake_start(*args: object, **kwargs: object) -> object:
+        del args
+        assert kwargs["database_url"] == "postgresql://example"
+        return snapshot
+
+    monkeypatch.setattr("ci_triage_agent.api.start_triage_async", fake_start)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post(
+            "/triage",
+            json={
+                "repository": fixture.source.repository,
+                "run_id": fixture.source.run_id,
+                "fixture": fixture.model_dump(mode="json"),
+            },
+        )
+
+    assert response.status_code == 202
+    assert response.json()["thread_id"] == "example-thread"

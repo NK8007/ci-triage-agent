@@ -86,6 +86,16 @@ uv run uvicorn ci_triage_agent.api:app
 Online starts use `CTA_GITHUB_TOKEN`; tests can supply a frozen fixture directly and never access
 GitHub. The service does not publish diagnoses.
 
+Checkpoints use SQLite locally by default. For a shared service, set:
+
+```dotenv
+CTA_CHECKPOINT_BACKEND=postgres
+CTA_DATABASE_URL=postgresql://user:password@host:5432/ci_triage_agent
+```
+
+The service initializes the LangGraph PostgreSQL tables on first use and resumes interrupted
+reviews through the same `thread_id`.
+
 ## Why
 
 In large CI environments, many pipelines fail every day and someone has to read each log, find the
