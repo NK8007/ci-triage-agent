@@ -116,9 +116,10 @@ Run the read-only MCP server over stdio:
 uv run cta-mcp
 ```
 
-The server currently exposes `list_failed_runs(repository, branch, limit)`. It does not read full
-logs, approve diagnoses, or publish repository data. `CTA_GITHUB_TOKEN` is optional for public
-repositories.
+The server exposes `list_failed_runs(repository, branch, limit)` and
+`get_log_excerpt(repository, run_id, max_lines)`. The latter returns a deduplicated excerpt and
+error signatures, capped at 100 lines and the existing archive byte limit. It does not approve
+diagnoses or publish repository data. `CTA_GITHUB_TOKEN` is optional for public repositories.
 
 ## Optional tracing
 

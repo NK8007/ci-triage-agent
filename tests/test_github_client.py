@@ -222,3 +222,28 @@ async def test_lists_failed_runs_without_logs() -> None:
     assert len(runs) == 1
     assert runs[0].run_id == 123
     assert calls == ["/repos/example/repo/actions/runs"]
+
+
+@pytest.mark.asyncio
+async def test_get_log_excerpt_only_fetches_log_archive() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, content=_archive())
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        excerpt = await client.get_log_excerpt("example/repo", 123, max_lines=2)
+
+    assert len(excerpt.lines) <= 2
+    assert excerpt.error_signatures == ("ruff:F821:tests/test_sample.py",)
+    assert calls == ["/repos/example/repo/actions/runs/123/logs"]
+
+
+@pytest.mark.asyncio
+async def test_get_log_excerpt_rejects_invalid_line_limit() -> None:
+    async with GitHubActionsClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(500))
+    ) as client:
+        with pytest.raises(ValueError, match="max_lines"):
+            await client.get_log_excerpt("example/repo", 123, max_lines=101)
