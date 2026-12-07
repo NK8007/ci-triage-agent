@@ -40,6 +40,14 @@ uv run cta ingest data/corpus.jsonl --output data/index
 The command writes `manifest.json`, `documents.jsonl`, `chunks.jsonl`, and `embeddings.jsonl`.
 Opening an index rejects stale corpus digests or mismatched chunk/vector IDs.
 
+Evaluate the index against manually labelled retrieval cases:
+
+```sh
+uv run cta eval data/index eval/golden.jsonl
+```
+
+The JSON report includes the index manifest, `recall@k`, MRR, and per-query retrieved chunk IDs.
+
 For a one-command non-interactive demonstration on PowerShell:
 
 ```powershell
