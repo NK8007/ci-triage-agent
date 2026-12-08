@@ -1,6 +1,7 @@
 """Provider profile configuration."""
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -75,6 +76,7 @@ class Settings(BaseSettings):
     mlflow_experiment: str = "ci-triage-agent"
     input_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
+    index_dir: Path = Path("data/index")
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:
