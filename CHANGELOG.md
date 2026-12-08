@@ -1,7 +1,11 @@
 # Changelog
 
-## 0.1.0
+## 0.5.0
 
-- Initial CI triage foundation, graph, CLI and human review.
-- Offline RAG ingest and hybrid retrieval.
-- FastAPI, MLflow, Docker, MCP and A2A discovery.
+- Complete CI triage graph, CLI, SQLite checkpointing and human review.
+- Offline fixtures, log reduction, CODEOWNERS ownership and hybrid RAG.
+- OpenAI-compatible model profiles, MLflow tracing and cost metadata.
+- FastAPI/SSE, PostgreSQL checkpointing and Docker Compose service stack.
+- MCP stdio/HTTP tools and MCP review workflow.
+- A2A discovery, task lifecycle, human review and read-only release checker.
+- Feature-flagged multi-agent supervisor comparison experiment.

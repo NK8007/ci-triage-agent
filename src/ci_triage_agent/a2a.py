@@ -238,7 +238,7 @@ def build_agent_card(base_url: str) -> AgentCard:
                         "coverage. It cannot merge, push or publish a release."
                     ),
                     "tags": ["release", "read-only", "evidence"],
-                    "examples": ["Check readiness for commit abc123 and version 0.1.0"],
+                    "examples": ["Check readiness for commit abc123 and version 0.5.0"],
                 },
                 {
                     "id": "human-review",
