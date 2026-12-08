@@ -40,6 +40,7 @@ dependencies = [
 [project.scripts]
 cta = "ci_triage_agent.cli:app"
 cta-mcp = "ci_triage_agent.mcp_server:main"
+cta-mcp-http = "ci_triage_agent.mcp_server:main_http"
 
 [project.urls]
 Repository = "https://github.com/NK8007/ci-triage-agent"

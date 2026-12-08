@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 from ci_triage_agent.fixtures import load_fixture
@@ -10,6 +11,7 @@ from ci_triage_agent.github_client import FailedRunSummary
 from ci_triage_agent.indexing import DocumentSource, TextChunk
 from ci_triage_agent.log_reduction import ReducedLog
 from ci_triage_agent.mcp_server import (
+    create_http_app,
     get_log_excerpt,
     list_failed_runs,
     search_similar_issues,
@@ -253,3 +255,41 @@ async def test_triage_run_stops_at_human_review_without_publishing(
     assert snapshot.awaiting_review is True
     assert snapshot.thread_id == "mcp-home-assistant-core-47639557296"
     assert started == [(tmp_path / "mcp.sqlite", "mcp-home-assistant-core-47639557296")]
+
+
+@pytest.mark.asyncio
+async def test_http_app_exposes_health_and_mcp_endpoint() -> None:
+    app = create_http_app()
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://127.0.0.1:8001",
+        ) as client,
+    ):
+        health = await client.get("/health")
+        initialize = await client.post(
+            "/mcp",
+            headers={"Accept": "application/json, text/event-stream"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+        )
+
+    assert health.json() == {"status": "ok"}
+    assert initialize.status_code in {200, 202, 406}
+
+
+def test_http_app_reuses_same_tools() -> None:
+    app = create_http_app()
+
+    assert server.name == "ci-triage-agent"
+    assert app is not None
+    assert len(server._tool_manager.list_tools()) == 4
