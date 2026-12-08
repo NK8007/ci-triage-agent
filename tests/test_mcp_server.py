@@ -1,7 +1,11 @@
 from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from ci_triage_agent.fixtures import load_fixture
 from ci_triage_agent.github_client import FailedRunSummary
 from ci_triage_agent.indexing import DocumentSource, TextChunk
 from ci_triage_agent.log_reduction import ReducedLog
@@ -10,7 +14,11 @@ from ci_triage_agent.mcp_server import (
     list_failed_runs,
     search_similar_issues,
     server,
+    triage_run,
 )
+from ci_triage_agent.models import FailureCategory
+from ci_triage_agent.review import ReviewSnapshot
+from ci_triage_agent.triage_model import FakeTriageModel
 from ci_triage_agent.vector_store import SearchResult
 
 
@@ -59,11 +67,14 @@ async def test_list_failed_runs_tool_uses_read_only_client(
     assert calls == [("example/repo", "main", 5)]
 
 
-def test_server_has_only_read_only_tools() -> None:
+def test_server_exposes_read_and_triage_tools() -> None:
     assert server.name == "ci-triage-agent"
-    assert {"list_failed_runs", "get_log_excerpt", "search_similar_issues"}.issubset(
-        {tool.name for tool in server._tool_manager.list_tools()}
-    )
+    assert {
+        "list_failed_runs",
+        "get_log_excerpt",
+        "search_similar_issues",
+        "triage_run",
+    }.issubset({tool.name for tool in server._tool_manager.list_tools()})
 
 
 @pytest.mark.asyncio
@@ -173,3 +184,72 @@ async def test_search_similar_issues_uses_index_and_filters(
             "issue",
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_triage_run_stops_at_human_review_without_publishing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = load_fixture(
+        Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
+    )
+
+    class FakeClient:
+        def __init__(self, token: object) -> None:
+            del token
+
+        async def __aenter__(self) -> "FakeClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            del args
+
+        async def fetch_fixture(self, repository: str, run_id: int) -> object:
+            assert (repository, run_id) == ("home-assistant/core", 47639557296)
+            return fixture
+
+    started: list[tuple[Path, str]] = []
+
+    async def fake_to_thread(
+        function: Any,
+        *args: object,
+        **kwargs: Any,
+    ) -> object:
+        assert function.__name__ == "start_triage"
+        started.append((kwargs["database_path"], kwargs["thread_id"]))
+        return ReviewSnapshot(
+            thread_id=str(kwargs["thread_id"]),
+            awaiting_review=True,
+            result=FakeTriageModel().diagnose(
+                fixture,
+                ReducedLog(
+                    lines=("error",),
+                    error_signatures=(),
+                    truncated=False,
+                ),
+                FailureCategory.UNKNOWN,
+                None,
+            ),
+        )
+
+    monkeypatch.setattr("ci_triage_agent.mcp_server.GitHubActionsClient", FakeClient)
+    monkeypatch.setattr("ci_triage_agent.mcp_server.asyncio.to_thread", fake_to_thread)
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server.Settings",
+        lambda: SimpleNamespace(
+            github_token=None,
+            profile="fake",
+            mcp_database_path=tmp_path / "mcp.sqlite",
+        ),
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server.create_triage_model",
+        lambda settings: FakeTriageModel(),
+    )
+
+    snapshot = await triage_run("home-assistant/core", 47639557296)
+
+    assert snapshot.awaiting_review is True
+    assert snapshot.thread_id == "mcp-home-assistant-core-47639557296"
+    assert started == [(tmp_path / "mcp.sqlite", "mcp-home-assistant-core-47639557296")]

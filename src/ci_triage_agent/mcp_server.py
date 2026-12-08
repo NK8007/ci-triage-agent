@@ -1,5 +1,6 @@
 """MCP server exposing read-only CI triage tools over stdio."""
 
+import asyncio
 from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
@@ -8,15 +9,19 @@ from pydantic import Field
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.github_client import FailedRunSummary, GitHubActionsClient
+from ci_triage_agent.graph import start_triage
 from ci_triage_agent.ingest import load_retriever
 from ci_triage_agent.log_reduction import ReducedLog
+from ci_triage_agent.review import ReviewSnapshot
+from ci_triage_agent.triage_model import create_triage_model
 from ci_triage_agent.vector_store import SearchResult
 
 server = FastMCP(
     "ci-triage-agent",
     instructions=(
-        "Read-only access to public or token-authorized failed GitHub Actions runs. "
-        "Tools never publish, approve or modify repository data."
+        "Access to public or token-authorized failed GitHub Actions runs. "
+        "triage_run stops at human review; tools never publish, approve or modify "
+        "repository data."
     ),
 )
 
@@ -101,6 +106,31 @@ async def search_similar_issues(
         limit=limit,
         repository=repository,
         source_type=source_type,
+    )
+
+
+@server.tool()
+async def triage_run(
+    repository: Annotated[
+        str,
+        Field(
+            pattern=r"^[^/]+/[^/]+$",
+            description="GitHub repository in owner/name form.",
+        ),
+    ],
+    run_id: Annotated[int, Field(gt=0, description="Failed GitHub Actions run ID.")],
+) -> ReviewSnapshot:
+    """Fetch and diagnose a run, stopping at human review without publishing."""
+    settings = Settings()
+    async with GitHubActionsClient(settings.github_token) as client:
+        fixture = await client.fetch_fixture(repository, run_id)
+    thread_id = f"mcp-{repository.replace('/', '-')}-{run_id}"
+    return await asyncio.to_thread(
+        start_triage,
+        fixture,
+        create_triage_model(settings),
+        database_path=settings.mcp_database_path,
+        thread_id=thread_id,
     )
 
 
