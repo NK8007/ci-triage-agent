@@ -1,15 +1,17 @@
 """FastAPI service for CI triage and human review."""
 
 import asyncio
+import hashlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ci_triage_agent.a2a import AgentCard, build_agent_card
 from ci_triage_agent.config import CheckpointBackend, Settings
 from ci_triage_agent.fixtures import TriageFixture
 from ci_triage_agent.github_client import GitHubActionsClient, GitHubClientError
@@ -91,6 +93,25 @@ def _router() -> Any:
     async def health(request: Request) -> dict[str, str]:
         del request
         return {"status": "ok"}
+
+    @router.get(
+        "/.well-known/agent-card.json",
+        response_model=AgentCard,
+        response_model_by_alias=True,
+    )
+    async def agent_card(request: Request) -> JSONResponse:
+        card = build_agent_card(str(request.base_url))
+        body = card.model_dump_json(by_alias=True).encode("utf-8")
+        etag = f'"{hashlib.sha256(body).hexdigest()}"'
+        if request.headers.get("If-None-Match") == etag:
+            return JSONResponse(status_code=304, content=None)
+        return JSONResponse(
+            content=card.model_dump(mode="json", by_alias=True),
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "ETag": etag,
+            },
+        )
 
     @router.post("/triage", response_model=TriageStartResponse, status_code=202)
     async def start(
