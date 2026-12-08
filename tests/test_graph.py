@@ -10,7 +10,12 @@ from ci_triage_agent.config import (
     Settings,
 )
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
-from ci_triage_agent.graph import resume_triage, run_triage, start_triage
+from ci_triage_agent.graph import (
+    get_triage_status,
+    resume_triage,
+    run_triage,
+    start_triage,
+)
 from ci_triage_agent.indexing import (
     DocumentSource,
     IndexDocument,
@@ -219,6 +224,24 @@ def test_rejected_review_returns_to_investigation_and_interrupts_again(
     assert retried.result.suggested_steps == (
         "Address the review feedback and inspect the diagnostics.",
     )
+
+
+def test_get_triage_status_reads_pending_checkpoint(tmp_path: Path) -> None:
+    database_path = tmp_path / "triage.sqlite"
+    pending = start_triage(
+        load_fixture(FIXTURE_PATH),
+        FakeTriageModel(),
+        database_path=database_path,
+        thread_id="mcp-status",
+    )
+
+    status = get_triage_status(
+        FakeTriageModel(),
+        database_path=database_path,
+        thread_id=pending.thread_id,
+    )
+
+    assert status == pending
 
 
 class StubEmbeddings:
