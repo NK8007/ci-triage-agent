@@ -38,6 +38,7 @@ from ci_triage_agent.graph import (
 from ci_triage_agent.release_agent import ReleaseCheckerAgent
 from ci_triage_agent.release_checker import ReleaseCheckRequest
 from ci_triage_agent.review import ReviewDecision, ReviewSnapshot
+from ci_triage_agent.supervisor import SupervisorResult, run_supervisor_experiment
 from ci_triage_agent.triage_model import TriageModel, create_triage_model
 
 
@@ -98,6 +99,12 @@ class ReleaseCheckPayload(BaseModel):
     ci_passed: bool
     tests_passed: bool
     coverage_percent: float = Field(ge=0, le=100)
+
+
+class SupervisorPayload(ReleaseCheckPayload):
+    """Inputs for the opt-in supervisor experiment."""
+
+    fixture: TriageFixture
 
 
 def create_app(dependencies: ApiDependencies | None = None) -> FastAPI:
@@ -205,6 +212,32 @@ def _router() -> Any:
             ci_passed=payload.ci_passed,
             tests_passed=payload.tests_passed,
             coverage_percent=payload.coverage_percent,
+        )
+
+    @router.post("/experiments/supervisor", response_model=SupervisorResult)
+    async def supervisor_experiment(
+        payload: SupervisorPayload,
+        runtime: Annotated[ApiDependencies, Depends(_runtime)],
+    ) -> SupervisorResult:
+        settings = runtime.settings
+        return await asyncio.to_thread(
+            run_supervisor_experiment,
+            payload.fixture,
+            runtime.model,
+            ReleaseCheckRequest(
+                version=payload.version,
+                commit=payload.commit,
+                expected_branch=payload.expected_branch,
+            ),
+            repository=payload.repository,
+            baseline_database_path=runtime.database_path.with_name("supervisor-baseline.sqlite"),
+            supervisor_database_path=runtime.database_path.with_name("supervisor.sqlite"),
+            ci_passed=payload.ci_passed,
+            tests_passed=payload.tests_passed,
+            coverage_percent=payload.coverage_percent,
+            enabled=settings.supervisor_enabled,
+            max_steps=settings.supervisor_max_steps,
+            timeout_seconds=settings.supervisor_timeout_seconds,
         )
 
     @router.post("/triage", response_model=TriageStartResponse, status_code=202)

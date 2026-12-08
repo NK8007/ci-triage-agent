@@ -204,6 +204,36 @@ async def test_a2a_release_checker_returns_completed_task(
 
 
 @pytest.mark.asyncio
+async def test_supervisor_endpoint_is_disabled_by_default(
+    tmp_path: Path,
+) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        with pytest.raises(RuntimeError, match="disabled"):
+            await client.post(
+                "/experiments/supervisor",
+                json={
+                    "version": "0.1.0",
+                    "commit": "a" * 40,
+                    "repository": str(tmp_path),
+                    "ci_passed": True,
+                    "tests_passed": True,
+                    "coverage_percent": 90,
+                    "fixture": fixture.model_dump(mode="json"),
+                },
+            )
+
+
+@pytest.mark.asyncio
 async def test_a2a_send_message_and_get_task(tmp_path: Path) -> None:
     fixture = load_fixture(FIXTURE_PATH)
     app = create_app(
