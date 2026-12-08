@@ -225,16 +225,26 @@ flowchart TD
 
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/). The supported `just`
+version is pinned in `.just-version`.
 
-```sh
-uv sync                       # create .venv from uv.lock
-uv run pre-commit install     # run checks on every commit
-uv run pytest --cov           # tests with branch coverage
-uv run ruff check             # lint
-uv run ruff format --check    # formatting
-uv run mypy                   # type checking (strict)
+Install the pinned runner on PowerShell:
+
+```powershell
+$justVersion = (Get-Content .just-version).Trim()
+uv tool install "rust-just==$justVersion"
 ```
+
+```powershell
+just setup       # sync uv.lock and install hooks
+just check       # lint, type checking and tests
+just format      # apply Ruff formatting
+just hooks       # run all pre-commit hooks
+just triage home-assistant/core 47639557296
+```
+
+Run `just --list` to discover all project commands. The recipes are a thin shell around `uv`;
+Python tool versions and configuration remain in `pyproject.toml` and `uv.lock`.
 
 ## Quality gates
 
