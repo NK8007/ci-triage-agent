@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     mcp_http_port: int = Field(default=8001, ge=1, le=65535)
     mcp_http_path: str = "/mcp"
     mcp_session_idle_timeout: float = Field(default=1800.0, gt=0)
+    supervisor_enabled: bool = False
+    supervisor_max_steps: int = Field(default=2, ge=1, le=10)
+    supervisor_timeout_seconds: float = Field(default=120.0, gt=0)
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:

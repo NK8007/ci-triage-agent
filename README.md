@@ -106,6 +106,14 @@ diagnosis artifact, so human approval remains outside automatic A2A execution.
 commit, branch, lockfile, docs, CI/test results and coverage, then returns a completed `ready` or
 `failed` A2A task with evidence. It cannot merge, push, tag or publish a release.
 
+## Optional supervisor experiment
+
+The multi-agent path is disabled by default. Enable `CTA_SUPERVISOR_ENABLED=true` only for an
+experiment; `POST /experiments/supervisor` compares one triage run with a supervised path that
+adds the read-only release checker. `CTA_SUPERVISOR_MAX_STEPS` and
+`CTA_SUPERVISOR_TIMEOUT_SECONDS` bound the experiment. Both triage paths stop at human review and
+the response reports whether their diagnosis results were equivalent.
+
 Checkpoints use SQLite locally by default. For a shared service, set:
 
 ```dotenv
