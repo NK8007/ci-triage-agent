@@ -6,8 +6,11 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from ci_triage_agent.config import Settings
+from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.github_client import FailedRunSummary, GitHubActionsClient
+from ci_triage_agent.ingest import load_retriever
 from ci_triage_agent.log_reduction import ReducedLog
+from ci_triage_agent.vector_store import SearchResult
 
 server = FastMCP(
     "ci-triage-agent",
@@ -62,6 +65,43 @@ async def get_log_excerpt(
             run_id,
             max_lines=max_lines,
         )
+
+
+@server.tool()
+async def search_similar_issues(
+    query: Annotated[
+        str,
+        Field(min_length=1, description="Failure description or reduced error text."),
+    ],
+    repository: Annotated[
+        str | None,
+        Field(
+            pattern=r"^[^/]+/[^/]+$",
+            description="Optional repository filter in owner/name form.",
+        ),
+    ] = None,
+    source_type: Annotated[
+        str | None,
+        Field(description="Optional source type filter, for example issue or documentation."),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=20, description="Maximum retrieved chunks."),
+    ] = 5,
+) -> tuple[SearchResult, ...]:
+    """Search the local hybrid index and return chunks with full provenance."""
+    settings = Settings()
+    retriever = load_retriever(settings.index_dir)
+    query_vectors = SentenceTransformersEmbeddings().embed_queries((query,))
+    if len(query_vectors) != 1:
+        raise ValueError("embedding provider returned an unexpected query count")
+    return retriever.search(
+        query,
+        query_vectors[0],
+        limit=limit,
+        repository=repository,
+        source_type=source_type,
+    )
 
 
 def main() -> None:
