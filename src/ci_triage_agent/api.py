@@ -50,11 +50,13 @@ class ApiDependencies:
         *,
         settings: Settings | None = None,
         database_path: Path = Path(".cta/api.sqlite"),
+        repository_root: Path | None = None,
         model: TriageModel | None = None,
         github_factory: Any = GitHubActionsClient,
     ) -> None:
         self.settings = settings or Settings()
         self.database_path = database_path
+        self.repository_root = repository_root or Path.cwd()
         self.model = model or create_triage_model(self.settings)
         self.github_factory = github_factory
         self.snapshots: dict[str, ReviewSnapshot] = {}
@@ -95,7 +97,6 @@ class ReleaseCheckPayload(BaseModel):
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     expected_branch: str = Field(default="main", min_length=1)
-    repository: Path = Field(default=Path("."))
     ci_passed: bool
     tests_passed: bool
     coverage_percent: float = Field(ge=0, le=100)
@@ -200,7 +201,10 @@ def _router() -> Any:
         response_model=A2ATask,
         response_model_by_alias=True,
     )
-    async def a2a_release_check(payload: ReleaseCheckPayload) -> A2ATask:
+    async def a2a_release_check(
+        payload: ReleaseCheckPayload,
+        runtime: Annotated[ApiDependencies, Depends(_runtime)],
+    ) -> A2ATask:
         request = ReleaseCheckRequest(
             version=payload.version,
             commit=payload.commit,
@@ -208,7 +212,7 @@ def _router() -> Any:
         )
         return ReleaseCheckerAgent().check(
             request,
-            repository=payload.repository,
+            repository=runtime.repository_root,
             ci_passed=payload.ci_passed,
             tests_passed=payload.tests_passed,
             coverage_percent=payload.coverage_percent,
@@ -220,6 +224,8 @@ def _router() -> Any:
         runtime: Annotated[ApiDependencies, Depends(_runtime)],
     ) -> SupervisorResult:
         settings = runtime.settings
+        if not settings.supervisor_enabled:
+            raise HTTPException(status_code=404, detail="supervisor experiment is disabled")
         return await asyncio.to_thread(
             run_supervisor_experiment,
             payload.fixture,
@@ -229,7 +235,7 @@ def _router() -> Any:
                 commit=payload.commit,
                 expected_branch=payload.expected_branch,
             ),
-            repository=payload.repository,
+            repository=runtime.repository_root,
             baseline_database_path=runtime.database_path.with_name("supervisor-baseline.sqlite"),
             supervisor_database_path=runtime.database_path.with_name("supervisor.sqlite"),
             ci_passed=payload.ci_passed,

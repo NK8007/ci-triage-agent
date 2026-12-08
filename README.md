@@ -8,8 +8,8 @@ An AI agent that triages failed GitHub Actions runs. It reads the logs, finds si
 proposes a root cause and an owner, and waits for a human to approve the diagnosis before anything
 is published.
 
-> **Status:** early development. The repository currently contains the engineering foundation
-> (tooling, CI, security checks). The agent itself is being built in small pull requests.
+> **Status:** v0.5 portfolio prototype. The repository includes the completed v0.1-v0.5 roadmap,
+> offline demos, service and protocol integrations, tests, and supply-chain checks.
 
 ## Offline CLI
 
@@ -34,7 +34,7 @@ The v0.2 ingest command accepts one JSON document per line:
 Build a local index with:
 
 ```sh
-uv run cta ingest data/corpus.jsonl --output data/index
+uv run cta ingest data/corpus/example.jsonl --output data/index
 ```
 
 The command writes `manifest.json`, `documents.jsonl`, `chunks.jsonl`, and `embeddings.jsonl`.
@@ -96,7 +96,7 @@ The service publishes an A2A 1.0 Agent Card at:
 
 The card describes CI triage, retrieval and human-review skills, supported HTTP modes, and the
 no-auto-publish constraint. It includes `Cache-Control` and `ETag` headers. This first v0.5 step is
-discovery metadata and currently advertises the HTTP+JSON interface at `/a2a/v1`.
+the A2A discovery document and advertises the HTTP+JSON interface at `/a2a/v1`.
 
 Send a structured triage message to `POST /a2a/v1/message:send` and retrieve it through
 `GET /a2a/v1/tasks/{id}`. A successful triage task enters `TASK_STATE_INPUT_REQUIRED` with a
@@ -158,7 +158,7 @@ The server exposes:
 
 - `list_failed_runs(repository, branch, limit)`;
 - `get_log_excerpt(repository, run_id, max_lines)`;
-- `search_similar_issues(query, repository, source_type, limit)`.
+- `search_similar_issues(query, repository, source_type, limit)`;
 - `triage_run(repository, run_id)` starts diagnosis and stops at human review.
 - `get_triage_run_status(thread_id)` reads a persisted MCP review;
 - `review_triage_run(thread_id, action, result, feedback)` resumes it only after an explicit
@@ -192,7 +192,7 @@ cause and hand it to the right person. This project is a public, from-scratch ta
 used in production to triage hundreds of failing pipelines a day. It runs on open data from public
 repositories.
 
-## How it will work
+## How it works
 
 ```mermaid
 flowchart TD
@@ -218,7 +218,7 @@ flowchart TD
 | Version | Scope |
 |---|---|
 | v0.1 | Log reduction, error signatures, `CODEOWNERS` parser, triage graph with human review in a CLI |
-| v0.2 | RAG index, golden dataset and evaluation in CI |
+| v0.2 | RAG index, golden dataset and retrieval evaluation |
 | v0.3 | Async FastAPI service, Docker Compose, tracing and cost tracking |
 | v0.4 | MCP server |
 | v0.5 | A2A and a multi-agent supervisor |

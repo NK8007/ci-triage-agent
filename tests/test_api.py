@@ -162,7 +162,6 @@ async def test_agent_card_supports_etag_not_modified() -> None:
 
 @pytest.mark.asyncio
 async def test_a2a_release_checker_returns_completed_task(
-    tmp_path: Path,
     monkeypatch: Any,
 ) -> None:
     expected = A2ATask.model_validate(
@@ -176,13 +175,19 @@ async def test_a2a_release_checker_returns_completed_task(
     class FakeAgent:
         def check(self, request: object, **kwargs: object) -> A2ATask:
             assert kwargs["ci_passed"] is True
+            assert kwargs["repository"] == Path.cwd()
             return expected
 
     monkeypatch.setattr(
         "ci_triage_agent.api.ReleaseCheckerAgent",
         FakeAgent,
     )
-    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    app = create_app(
+        ApiDependencies(
+            model=FakeTriageModel(),
+            repository_root=Path.cwd(),
+        )
+    )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://agent.example",
@@ -192,7 +197,6 @@ async def test_a2a_release_checker_returns_completed_task(
             json={
                 "version": "0.1.0",
                 "commit": "a" * 40,
-                "repository": str(tmp_path),
                 "ci_passed": True,
                 "tests_passed": True,
                 "coverage_percent": 90,
@@ -218,19 +222,41 @@ async def test_supervisor_endpoint_is_disabled_by_default(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        with pytest.raises(RuntimeError, match="disabled"):
-            await client.post(
-                "/experiments/supervisor",
-                json={
-                    "version": "0.1.0",
-                    "commit": "a" * 40,
-                    "repository": str(tmp_path),
-                    "ci_passed": True,
-                    "tests_passed": True,
-                    "coverage_percent": 90,
-                    "fixture": fixture.model_dump(mode="json"),
-                },
-            )
+        response = await client.post(
+            "/experiments/supervisor",
+            json={
+                "version": "0.1.0",
+                "commit": "a" * 40,
+                "ci_passed": True,
+                "tests_passed": True,
+                "coverage_percent": 90,
+                "fixture": fixture.model_dump(mode="json"),
+            },
+        )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_release_endpoints_reject_client_repository_path() -> None:
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post(
+            "/a2a/v1/release-check",
+            json={
+                "version": "0.1.0",
+                "commit": "a" * 40,
+                "repository": "C:\\secret",
+                "ci_passed": True,
+                "tests_passed": True,
+                "coverage_percent": 90,
+            },
+        )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio
