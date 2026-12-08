@@ -5,6 +5,10 @@ from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
 
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
@@ -137,6 +141,41 @@ async def triage_run(
 def main() -> None:
     """Run the MCP stdio server."""
     server.run(transport="stdio")
+
+
+def create_http_app() -> Starlette:
+    """Create an ASGI app exposing MCP and a simple health endpoint."""
+    settings = Settings()
+    server.settings.host = settings.mcp_http_host
+    server.settings.port = settings.mcp_http_port
+    server.settings.streamable_http_path = settings.mcp_http_path
+    server.settings.session_idle_timeout = settings.mcp_session_idle_timeout
+    mcp_app = server.streamable_http_app()
+
+    async def health(request: Request) -> JSONResponse:
+        del request
+        return JSONResponse({"status": "ok"})
+
+    return Starlette(
+        lifespan=mcp_app.router.lifespan_context,
+        routes=[
+            Route("/health", health),
+            Mount("/", app=mcp_app),
+        ],
+    )
+
+
+def main_http() -> None:
+    """Run the MCP streamable-HTTP server."""
+    import uvicorn
+
+    settings = Settings()
+    uvicorn.run(
+        create_http_app(),
+        host=settings.mcp_http_host,
+        port=settings.mcp_http_port,
+        log_level="info",
+    )
 
 
 if __name__ == "__main__":

@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     index_dir: Path = Path("data/index")
     mcp_database_path: Path = Path(".cta/mcp.sqlite")
+    mcp_http_host: str = "127.0.0.1"
+    mcp_http_port: int = Field(default=8001, ge=1, le=65535)
+    mcp_http_path: str = "/mcp"
+    mcp_session_idle_timeout: float = Field(default=1800.0, gt=0)
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:

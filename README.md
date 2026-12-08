@@ -116,6 +116,16 @@ Run the read-only MCP server over stdio:
 uv run cta-mcp
 ```
 
+Run the same tools over streamable HTTP:
+
+```sh
+uv run cta-mcp-http
+```
+
+The MCP endpoint is `http://127.0.0.1:8001/mcp`; the health endpoint is `/health`. Host, port and
+session idle timeout are controlled by `CTA_MCP_HTTP_HOST`, `CTA_MCP_HTTP_PORT` and
+`CTA_MCP_SESSION_IDLE_TIMEOUT`.
+
 The server exposes:
 
 - `list_failed_runs(repository, branch, limit)`;
