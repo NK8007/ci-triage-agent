@@ -13,7 +13,9 @@ from ci_triage_agent.log_reduction import ReducedLog
 from ci_triage_agent.mcp_server import (
     create_http_app,
     get_log_excerpt,
+    get_triage_run_status,
     list_failed_runs,
+    review_triage_run,
     search_similar_issues,
     server,
     triage_run,
@@ -76,6 +78,8 @@ def test_server_exposes_read_and_triage_tools() -> None:
         "get_log_excerpt",
         "search_similar_issues",
         "triage_run",
+        "get_triage_run_status",
+        "review_triage_run",
     }.issubset({tool.name for tool in server._tool_manager.list_tools()})
 
 
@@ -292,4 +296,37 @@ def test_http_app_reuses_same_tools() -> None:
 
     assert server.name == "ci-triage-agent"
     assert app is not None
-    assert len(server._tool_manager.list_tools()) == 4
+    assert len(server._tool_manager.list_tools()) == 6
+
+
+@pytest.mark.asyncio
+async def test_get_triage_status_rejects_non_mcp_thread() -> None:
+    with pytest.raises(ValueError, match="does not belong"):
+        await get_triage_run_status("ordinary-thread")
+
+
+@pytest.mark.asyncio
+async def test_review_triage_run_requires_pending_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = SimpleNamespace(mcp_database_path=tmp_path / "mcp.sqlite")
+    snapshot = ReviewSnapshot(
+        thread_id="mcp-run",
+        awaiting_review=False,
+        result=FakeTriageModel().diagnose(
+            load_fixture(
+                Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
+            ),
+            ReducedLog(lines=("error",), error_signatures=(), truncated=False),
+            FailureCategory.UNKNOWN,
+            None,
+        ),
+    )
+    monkeypatch.setattr("ci_triage_agent.mcp_server.Settings", lambda: settings)
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server._get_mcp_status",
+        lambda current, thread_id: snapshot,
+    )
+    with pytest.raises(ValueError, match="not awaiting review"):
+        await review_triage_run("mcp-run", "approve")

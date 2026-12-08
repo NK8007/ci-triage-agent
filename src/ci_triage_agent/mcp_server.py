@@ -13,10 +13,11 @@ from starlette.routing import Mount, Route
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.github_client import FailedRunSummary, GitHubActionsClient
-from ci_triage_agent.graph import start_triage
+from ci_triage_agent.graph import get_triage_status, resume_triage, start_triage
 from ci_triage_agent.ingest import load_retriever
 from ci_triage_agent.log_reduction import ReducedLog
-from ci_triage_agent.review import ReviewSnapshot
+from ci_triage_agent.models import TriageResult
+from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
 from ci_triage_agent.triage_model import create_triage_model
 from ci_triage_agent.vector_store import SearchResult
 
@@ -136,6 +137,73 @@ async def triage_run(
         database_path=settings.mcp_database_path,
         thread_id=thread_id,
     )
+
+
+@server.tool()
+async def get_triage_run_status(
+    thread_id: Annotated[str, Field(min_length=1, description="MCP triage thread ID.")],
+) -> ReviewSnapshot:
+    """Read an MCP triage checkpoint without advancing it."""
+    settings = Settings()
+    return await asyncio.to_thread(
+        _get_mcp_status,
+        settings,
+        thread_id,
+    )
+
+
+@server.tool()
+async def review_triage_run(
+    thread_id: Annotated[str, Field(min_length=1, description="MCP triage thread ID.")],
+    action: ReviewAction,
+    result: Annotated[
+        TriageResult | None,
+        Field(description="Complete edited diagnosis, required for edit."),
+    ] = None,
+    feedback: Annotated[
+        str | None,
+        Field(min_length=1, description="Required feedback for reject."),
+    ] = None,
+) -> ReviewSnapshot:
+    """Resume an MCP triage only with an explicit human-review decision."""
+    settings = Settings()
+    decision = ReviewDecision(action=action, result=result, feedback=feedback)
+    return await asyncio.to_thread(
+        _review_mcp_triage,
+        settings,
+        thread_id,
+        decision,
+    )
+
+
+def _get_mcp_status(settings: Settings, thread_id: str) -> ReviewSnapshot:
+    _validate_mcp_thread(thread_id)
+    return get_triage_status(
+        create_triage_model(settings),
+        database_path=settings.mcp_database_path,
+        thread_id=thread_id,
+    )
+
+
+def _review_mcp_triage(
+    settings: Settings,
+    thread_id: str,
+    decision: ReviewDecision,
+) -> ReviewSnapshot:
+    snapshot = _get_mcp_status(settings, thread_id)
+    if not snapshot.awaiting_review:
+        raise ValueError(f"triage thread is not awaiting review: {thread_id}")
+    return resume_triage(
+        create_triage_model(settings),
+        database_path=settings.mcp_database_path,
+        thread_id=thread_id,
+        decision=decision,
+    )
+
+
+def _validate_mcp_thread(thread_id: str) -> None:
+    if not thread_id.startswith("mcp-"):
+        raise ValueError("thread_id does not belong to the MCP triage checkpoint")
 
 
 def main() -> None:

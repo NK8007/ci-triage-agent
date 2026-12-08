@@ -178,6 +178,32 @@ def resume_triage(
     return _review_snapshot(thread_id, output)
 
 
+def get_triage_status(
+    model: TriageModel,
+    *,
+    database_path: Path,
+    thread_id: str,
+) -> ReviewSnapshot:
+    """Read an interrupted graph snapshot without executing another node."""
+    if not thread_id:
+        raise ValueError("thread_id must not be empty")
+    serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
+    with closing(sqlite3.connect(str(database_path), check_same_thread=False)) as connection:
+        graph = build_triage_graph(
+            model,
+            checkpointer=SqliteSaver(connection, serde=serializer),
+        )
+        state = graph.get_state({"configurable": {"thread_id": thread_id}})
+    values = cast("TriageState", state.values)
+    if "result" not in values:
+        raise LookupError(f"triage thread not found: {thread_id}")
+    return ReviewSnapshot(
+        thread_id=thread_id,
+        awaiting_review=any(task.interrupts for task in state.tasks),
+        result=values["result"],
+    )
+
+
 async def start_triage_async(
     fixture: TriageFixture,
     model: TriageModel,

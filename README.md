@@ -132,6 +132,9 @@ The server exposes:
 - `get_log_excerpt(repository, run_id, max_lines)`;
 - `search_similar_issues(query, repository, source_type, limit)`.
 - `triage_run(repository, run_id)` starts diagnosis and stops at human review.
+- `get_triage_run_status(thread_id)` reads a persisted MCP review;
+- `review_triage_run(thread_id, action, result, feedback)` resumes it only after an explicit
+  `approve`, `edit`, or `reject` decision.
 
 Retrieval uses the validated local index from `CTA_INDEX_DIR` and returns chunks with score, URL,
 license and attribution. Log excerpts are deduplicated and capped at 100 lines. None of these tools
