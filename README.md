@@ -86,6 +86,18 @@ uv run uvicorn ci_triage_agent.api:app
 Online starts use `CTA_GITHUB_TOKEN`; tests can supply a frozen fixture directly and never access
 GitHub. The service does not publish diagnoses.
 
+## A2A discovery
+
+The service publishes an A2A 1.0 Agent Card at:
+
+```text
+/.well-known/agent-card.json
+```
+
+The card describes CI triage, retrieval and human-review skills, supported HTTP modes, and the
+no-auto-publish constraint. It includes `Cache-Control` and `ETag` headers. This first v0.5 step is
+discovery metadata; task operations over A2A are implemented separately.
+
 Checkpoints use SQLite locally by default. For a shared service, set:
 
 ```dotenv

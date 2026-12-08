@@ -109,6 +109,56 @@ async def test_health() -> None:
 
 
 @pytest.mark.asyncio
+async def test_agent_card_is_a2a_discoverable() -> None:
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        response = await client.get("/.well-known/agent-card.json")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.headers["etag"]
+    card = response.json()
+    assert card["name"] == "ci-triage-agent"
+    assert card["supportedInterfaces"] == [
+        {
+            "url": "http://agent.example/a2a",
+            "protocolBinding": "HTTP+JSON",
+            "protocolVersion": "1.0",
+        }
+    ]
+    assert card["capabilities"] == {
+        "streaming": True,
+        "pushNotifications": False,
+        "extendedAgentCard": False,
+    }
+    assert {skill["id"] for skill in card["skills"]} == {
+        "ci-triage",
+        "retrieval",
+        "human-review",
+    }
+    assert "never publishes automatically" in card["description"]
+
+
+@pytest.mark.asyncio
+async def test_agent_card_supports_etag_not_modified() -> None:
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        first = await client.get("/.well-known/agent-card.json")
+        second = await client.get(
+            "/.well-known/agent-card.json",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
+
+    assert second.status_code == 304
+
+
+@pytest.mark.asyncio
 async def test_start_maps_github_errors_to_422(tmp_path: Path) -> None:
     class FailingClient:
         def __init__(self, token: object) -> None:
