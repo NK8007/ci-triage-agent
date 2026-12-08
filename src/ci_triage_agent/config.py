@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     input_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     index_dir: Path = Path("data/index")
+    mcp_database_path: Path = Path(".cta/mcp.sqlite")
 
     @model_validator(mode="after")
     def validate_selected_profile(self) -> Self:

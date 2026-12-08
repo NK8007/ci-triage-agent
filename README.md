@@ -121,11 +121,13 @@ The server exposes:
 - `list_failed_runs(repository, branch, limit)`;
 - `get_log_excerpt(repository, run_id, max_lines)`;
 - `search_similar_issues(query, repository, source_type, limit)`.
+- `triage_run(repository, run_id)` starts diagnosis and stops at human review.
 
 Retrieval uses the validated local index from `CTA_INDEX_DIR` and returns chunks with score, URL,
 license and attribution. Log excerpts are deduplicated and capped at 100 lines. None of these tools
-approves diagnoses or publishes repository data. `CTA_GITHUB_TOKEN` is optional for public
-repositories.
+approves diagnoses or publishes repository data. `triage_run` persists `.cta/mcp.sqlite`
+(configurable with `CTA_MCP_DATABASE_PATH`) and never resumes a review automatically.
+`CTA_GITHUB_TOKEN` is optional for public repositories.
 
 ## Optional tracing
 
