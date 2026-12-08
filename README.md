@@ -102,6 +102,10 @@ Send a structured triage message to `POST /a2a/v1/message:send` and retrieve it 
 `GET /a2a/v1/tasks/{id}`. A successful triage task enters `TASK_STATE_INPUT_REQUIRED` with a
 diagnosis artifact, so human approval remains outside automatic A2A execution.
 
+`POST /a2a/v1/release-check` invokes a separate read-only agent. It evaluates a declared version,
+commit, branch, lockfile, docs, CI/test results and coverage, then returns a completed `ready` or
+`failed` A2A task with evidence. It cannot merge, push, tag or publish a release.
+
 Checkpoints use SQLite locally by default. For a shared service, set:
 
 ```dotenv

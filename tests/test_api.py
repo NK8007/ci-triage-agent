@@ -138,6 +138,7 @@ async def test_agent_card_is_a2a_discoverable() -> None:
     assert {skill["id"] for skill in card["skills"]} == {
         "ci-triage",
         "retrieval",
+        "release-readiness",
         "human-review",
     }
     assert "never publishes automatically" in card["description"]
@@ -157,6 +158,49 @@ async def test_agent_card_supports_etag_not_modified() -> None:
         )
 
     assert second.status_code == 304
+
+
+@pytest.mark.asyncio
+async def test_a2a_release_checker_returns_completed_task(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    expected = A2ATask.model_validate(
+        {
+            "id": "release-task",
+            "status": {"state": "TASK_STATE_COMPLETED"},
+            "metadata": {"read_only": True, "publishing": "disabled"},
+        }
+    )
+
+    class FakeAgent:
+        def check(self, request: object, **kwargs: object) -> A2ATask:
+            assert kwargs["ci_passed"] is True
+            return expected
+
+    monkeypatch.setattr(
+        "ci_triage_agent.api.ReleaseCheckerAgent",
+        FakeAgent,
+    )
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        response = await client.post(
+            "/a2a/v1/release-check",
+            json={
+                "version": "0.1.0",
+                "commit": "a" * 40,
+                "repository": str(tmp_path),
+                "ci_passed": True,
+                "tests_passed": True,
+                "coverage_percent": 90,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "release-task"
 
 
 @pytest.mark.asyncio
