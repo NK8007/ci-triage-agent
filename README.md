@@ -96,7 +96,11 @@ The service publishes an A2A 1.0 Agent Card at:
 
 The card describes CI triage, retrieval and human-review skills, supported HTTP modes, and the
 no-auto-publish constraint. It includes `Cache-Control` and `ETag` headers. This first v0.5 step is
-discovery metadata; task operations over A2A are implemented separately.
+discovery metadata and currently advertises the HTTP+JSON interface at `/a2a/v1`.
+
+Send a structured triage message to `POST /a2a/v1/message:send` and retrieve it through
+`GET /a2a/v1/tasks/{id}`. A successful triage task enters `TASK_STATE_INPUT_REQUIRED` with a
+diagnosis artifact, so human approval remains outside automatic A2A execution.
 
 Checkpoints use SQLite locally by default. For a shared service, set:
 

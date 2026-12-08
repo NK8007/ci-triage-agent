@@ -1,8 +1,11 @@
 """A2A Agent Card models and construction."""
 
-from typing import Literal
+from datetime import datetime
+from enum import StrEnum
+from typing import Any, Literal, Self
+from uuid import uuid4
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
 
 from ci_triage_agent import __version__
 
@@ -66,6 +69,109 @@ class AgentCard(BaseModel):
     skills: tuple[AgentSkill, ...] = Field(min_length=1)
 
 
+class A2ARole(StrEnum):
+    """A2A message sender role."""
+
+    USER = "ROLE_USER"
+    AGENT = "ROLE_AGENT"
+
+
+class TaskState(StrEnum):
+    """A2A task lifecycle state."""
+
+    SUBMITTED = "TASK_STATE_SUBMITTED"
+    WORKING = "TASK_STATE_WORKING"
+    COMPLETED = "TASK_STATE_COMPLETED"
+    FAILED = "TASK_STATE_FAILED"
+    CANCELED = "TASK_STATE_CANCELED"
+    INPUT_REQUIRED = "TASK_STATE_INPUT_REQUIRED"
+
+
+class MessagePart(BaseModel):
+    """One A2A text, URL or structured-data part."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    text: str | None = None
+    raw: str | None = None
+    url: AnyHttpUrl | None = None
+    data: dict[str, Any] | None = None
+    filename: str | None = None
+    media_type: str | None = Field(default=None, alias="mediaType")
+
+    @model_validator(mode="after")
+    def validate_exact_content(self) -> Self:
+        """Require exactly one supported part payload."""
+        fields = (self.text, self.raw, self.url, self.data)
+        if sum(value is not None for value in fields) != 1:
+            raise ValueError("part must contain exactly one of text, raw, url or data")
+        return self
+
+
+class A2AMessage(BaseModel):
+    """A2A protocol message."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    message_id: str = Field(default_factory=lambda: str(uuid4()), alias="messageId")
+    context_id: str | None = Field(default=None, alias="contextId")
+    task_id: str | None = Field(default=None, alias="taskId")
+    role: A2ARole
+    parts: tuple[MessagePart, ...] = Field(min_length=1)
+    metadata: dict[str, Any] | None = None
+
+
+class TaskStatus(BaseModel):
+    """Current A2A task state."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    state: TaskState
+    message: A2AMessage | None = None
+    timestamp: datetime | None = None
+
+
+class Artifact(BaseModel):
+    """Structured output attached to an A2A task."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    artifact_id: str = Field(alias="artifactId")
+    name: str | None = None
+    description: str | None = None
+    parts: tuple[MessagePart, ...] = Field(min_length=1)
+    metadata: dict[str, Any] | None = None
+
+
+class A2ATask(BaseModel):
+    """A2A task returned by triage send/get operations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    id: str
+    context_id: str | None = Field(default=None, alias="contextId")
+    status: TaskStatus
+    artifacts: tuple[Artifact, ...] = Field(default=())
+    history: tuple[A2AMessage, ...] = Field(default=())
+    metadata: dict[str, Any] | None = None
+
+
+class SendMessageRequest(BaseModel):
+    """A2A request for the send-message operation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    message: A2AMessage
+
+
+class SendMessageResponse(BaseModel):
+    """A2A response wrapping a created task."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    task: A2ATask
+
+
 def build_agent_card(base_url: str) -> AgentCard:
     """Build the public Agent Card for the current HTTP service."""
     return AgentCard.model_validate(
@@ -77,7 +183,7 @@ def build_agent_card(base_url: str) -> AgentCard:
             ),
             "supportedInterfaces": [
                 {
-                    "url": f"{base_url.rstrip('/')}/a2a",
+                    "url": f"{base_url.rstrip('/')}/a2a/v1",
                     "protocolBinding": "HTTP+JSON",
                     "protocolVersion": "1.0",
                 }
