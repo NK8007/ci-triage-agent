@@ -6,6 +6,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from ci_triage_agent.a2a import A2ATask
 from ci_triage_agent.api import ApiDependencies, create_app
 from ci_triage_agent.config import CheckpointBackend, Settings
 from ci_triage_agent.fixtures import load_fixture
@@ -197,6 +198,118 @@ async def test_a2a_send_message_and_get_task(tmp_path: Path) -> None:
     assert sent.json()["task"]["metadata"]["publication"] == "disabled"
     assert sent.json()["task"]["artifacts"][0]["parts"][0]["data"]["category"] == "lint"
     assert task.json() == sent.json()["task"]
+
+
+@pytest.mark.asyncio
+async def test_a2a_approve_and_reject_review_cycle(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        started = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {
+                            "data": {
+                                "repository": fixture.source.repository,
+                                "run_id": fixture.source.run_id,
+                                "fixture": fixture.model_dump(mode="json"),
+                            }
+                        }
+                    ],
+                }
+            },
+        )
+        task_id = started.json()["task"]["id"]
+        rejected = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "taskId": task_id,
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {
+                            "data": {
+                                "action": "reject",
+                                "feedback": "Check the owner again.",
+                            }
+                        }
+                    ],
+                }
+            },
+        )
+        approved = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "taskId": task_id,
+                    "role": "ROLE_USER",
+                    "parts": [{"data": {"action": "approve"}}],
+                }
+            },
+        )
+
+    assert rejected.json()["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+    assert len(rejected.json()["task"]["history"]) == 3
+    assert approved.json()["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+    assert approved.json()["task"]["metadata"]["publication"] == "disabled"
+
+
+@pytest.mark.asyncio
+async def test_a2a_rejects_review_for_unknown_or_closed_task(tmp_path: Path) -> None:
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    runtime = app.state.runtime
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        missing = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "taskId": "missing",
+                    "role": "ROLE_USER",
+                    "parts": [{"data": {"action": "approve"}}],
+                }
+            },
+        )
+        runtime.a2a_tasks["closed"] = A2ATask.model_validate(
+            {
+                "id": "closed",
+                "status": {"state": "TASK_STATE_COMPLETED"},
+                "artifacts": [],
+                "history": [],
+                "metadata": {},
+            }
+        )
+        closed = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "taskId": "closed",
+                    "role": "ROLE_USER",
+                    "parts": [{"data": {"action": "approve"}}],
+                }
+            },
+        )
+
+    assert missing.status_code == 404
+    assert closed.status_code == 409
 
 
 @pytest.mark.asyncio

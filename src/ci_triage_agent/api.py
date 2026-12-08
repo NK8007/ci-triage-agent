@@ -19,6 +19,7 @@ from ci_triage_agent.a2a import (
     A2ATask,
     AgentCard,
     Artifact,
+    ReviewMessageData,
     SendMessageRequest,
     SendMessageResponse,
     TaskState,
@@ -137,8 +138,10 @@ def _router() -> Any:
         payload: SendMessageRequest,
         runtime: Annotated[ApiDependencies, Depends(_runtime)],
     ) -> SendMessageResponse:
-        _validate_a2a_message(payload.message)
-        data = _a2a_triage_data(payload.message)
+        if payload.message.task_id is not None:
+            return await _continue_a2a_task(payload.message, runtime)
+        _validate_new_a2a_message(payload.message)
+        data = _a2a_data_part(payload.message, "triage requires")
         start_payload = TriageStartRequest.model_validate(data)
         fixture = start_payload.fixture or await _fetch_fixture(runtime, start_payload)
         task_id = str(uuid4())
@@ -299,21 +302,92 @@ def _review_response(snapshot: ReviewSnapshot) -> ReviewResponse:
     )
 
 
-def _validate_a2a_message(message: A2AMessage) -> None:
+def _validate_new_a2a_message(message: A2AMessage) -> None:
     if message.role is not A2ARole.USER:
         raise HTTPException(status_code=422, detail="send-message requires ROLE_USER")
-    if message.task_id is not None:
-        raise HTTPException(status_code=422, detail="follow-up A2A messages are not supported")
 
 
-def _a2a_triage_data(message: A2AMessage) -> dict[str, Any]:
+def _a2a_data_part(message: A2AMessage, prefix: str) -> dict[str, Any]:
     data_parts = [part.data for part in message.parts if part.data is not None]
     if len(data_parts) != 1 or data_parts[0] is None:
         raise HTTPException(
             status_code=422,
-            detail="triage requires exactly one structured data part",
+            detail=f"{prefix} exactly one structured data part",
         )
     return data_parts[0]
+
+
+async def _continue_a2a_task(
+    message: A2AMessage,
+    runtime: ApiDependencies,
+) -> SendMessageResponse:
+    if message.role is not A2ARole.USER:
+        raise HTTPException(status_code=422, detail="follow-up requires ROLE_USER")
+    task_id = message.task_id
+    task = runtime.a2a_tasks.get(cast("str", task_id))
+    if task is None:
+        raise HTTPException(status_code=404, detail="A2A task not found")
+    if task.status.state is not TaskState.INPUT_REQUIRED:
+        raise HTTPException(status_code=409, detail="A2A task is not awaiting review")
+    if message.context_id is not None and message.context_id != task.context_id:
+        raise HTTPException(status_code=422, detail="A2A context does not match task")
+    data = ReviewMessageData.model_validate(_a2a_data_part(message, "review requires"))
+    decision = ReviewDecision.model_validate(data.model_dump())
+    thread_id = str((task.metadata or {}).get("thread_id", ""))
+    snapshot = await _resume_snapshot(runtime, thread_id, decision)
+    runtime.snapshots[thread_id] = snapshot
+    updated = _updated_a2a_task(task, message, snapshot)
+    runtime.a2a_tasks[task.id] = updated
+    return SendMessageResponse(task=updated)
+
+
+def _updated_a2a_task(
+    task: A2ATask,
+    review_message: A2AMessage,
+    snapshot: ReviewSnapshot,
+) -> A2ATask:
+    state = TaskState.INPUT_REQUIRED if snapshot.awaiting_review else TaskState.COMPLETED
+    status = TaskStatus(
+        state=state,
+        message=A2AMessage.model_validate(
+            {
+                "role": A2ARole.AGENT,
+                "contextId": task.context_id,
+                "taskId": task.id,
+                "parts": [
+                    {
+                        "text": (
+                            "Human review is required after rejection."
+                            if snapshot.awaiting_review
+                            else "Diagnosis review completed without publication."
+                        )
+                    }
+                ],
+            }
+        ),
+        timestamp=datetime.now(UTC),
+    )
+    artifact = Artifact.model_validate(
+        {
+            "artifactId": f"{task.id}-diagnosis",
+            "name": "CI diagnosis",
+            "description": "Reviewed diagnosis; publication remains disabled.",
+            "parts": [
+                {
+                    "data": snapshot.result.model_dump(mode="json"),
+                    "mediaType": "application/json",
+                }
+            ],
+        }
+    )
+    return A2ATask.model_validate(
+        {
+            **task.model_dump(mode="json", by_alias=True),
+            "status": status,
+            "artifacts": [artifact],
+            "history": [*task.history, review_message, status.message],
+        }
+    )
 
 
 def _a2a_task_from_snapshot(
