@@ -4,14 +4,27 @@ import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ci_triage_agent.a2a import AgentCard, build_agent_card
+from ci_triage_agent.a2a import (
+    A2AMessage,
+    A2ARole,
+    A2ATask,
+    AgentCard,
+    Artifact,
+    SendMessageRequest,
+    SendMessageResponse,
+    TaskState,
+    TaskStatus,
+    build_agent_card,
+)
 from ci_triage_agent.config import CheckpointBackend, Settings
 from ci_triage_agent.fixtures import TriageFixture
 from ci_triage_agent.github_client import GitHubActionsClient, GitHubClientError
@@ -41,6 +54,7 @@ class ApiDependencies:
         self.model = model or create_triage_model(self.settings)
         self.github_factory = github_factory
         self.snapshots: dict[str, ReviewSnapshot] = {}
+        self.a2a_tasks: dict[str, A2ATask] = {}
 
 
 class TriageStartRequest(BaseModel):
@@ -112,6 +126,48 @@ def _router() -> Any:
                 "ETag": etag,
             },
         )
+
+    @router.post(
+        "/a2a/v1/message:send",
+        response_model=SendMessageResponse,
+        response_model_by_alias=True,
+        status_code=202,
+    )
+    async def a2a_send_message(
+        payload: SendMessageRequest,
+        runtime: Annotated[ApiDependencies, Depends(_runtime)],
+    ) -> SendMessageResponse:
+        _validate_a2a_message(payload.message)
+        data = _a2a_triage_data(payload.message)
+        start_payload = TriageStartRequest.model_validate(data)
+        fixture = start_payload.fixture or await _fetch_fixture(runtime, start_payload)
+        task_id = str(uuid4())
+        thread_id = f"a2a-{task_id}"
+        snapshot = await _start_snapshot(runtime, fixture, thread_id)
+        runtime.snapshots[thread_id] = snapshot
+        task = _a2a_task_from_snapshot(
+            task_id,
+            payload.message.context_id,
+            payload.message,
+            snapshot,
+            start_payload,
+        )
+        runtime.a2a_tasks[task_id] = task
+        return SendMessageResponse(task=task)
+
+    @router.get(
+        "/a2a/v1/tasks/{task_id}",
+        response_model=A2ATask,
+        response_model_by_alias=True,
+    )
+    async def a2a_get_task(
+        task_id: str,
+        runtime: Annotated[ApiDependencies, Depends(_runtime)],
+    ) -> A2ATask:
+        task = runtime.a2a_tasks.get(task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="A2A task not found")
+        return task
 
     @router.post("/triage", response_model=TriageStartResponse, status_code=202)
     async def start(
@@ -240,6 +296,81 @@ def _review_response(snapshot: ReviewSnapshot) -> ReviewResponse:
         thread_id=snapshot.thread_id,
         awaiting_review=snapshot.awaiting_review,
         result=snapshot.result.model_dump(mode="json"),
+    )
+
+
+def _validate_a2a_message(message: A2AMessage) -> None:
+    if message.role is not A2ARole.USER:
+        raise HTTPException(status_code=422, detail="send-message requires ROLE_USER")
+    if message.task_id is not None:
+        raise HTTPException(status_code=422, detail="follow-up A2A messages are not supported")
+
+
+def _a2a_triage_data(message: A2AMessage) -> dict[str, Any]:
+    data_parts = [part.data for part in message.parts if part.data is not None]
+    if len(data_parts) != 1 or data_parts[0] is None:
+        raise HTTPException(
+            status_code=422,
+            detail="triage requires exactly one structured data part",
+        )
+    return data_parts[0]
+
+
+def _a2a_task_from_snapshot(
+    task_id: str,
+    context_id: str | None,
+    request: A2AMessage,
+    snapshot: ReviewSnapshot,
+    payload: TriageStartRequest,
+) -> A2ATask:
+    state = TaskState.INPUT_REQUIRED if snapshot.awaiting_review else TaskState.COMPLETED
+    status_message = A2AMessage.model_validate(
+        {
+            "role": A2ARole.AGENT,
+            "contextId": context_id,
+            "taskId": task_id,
+            "parts": [
+                {
+                    "text": (
+                        "Human review is required before publication."
+                        if snapshot.awaiting_review
+                        else "Diagnosis completed."
+                    )
+                }
+            ],
+        }
+    )
+    artifact = Artifact.model_validate(
+        {
+            "artifactId": f"{task_id}-diagnosis",
+            "name": "CI diagnosis",
+            "description": "Diagnosis awaiting explicit human review.",
+            "parts": [
+                {
+                    "data": snapshot.result.model_dump(mode="json"),
+                    "mediaType": "application/json",
+                }
+            ],
+        }
+    )
+    return A2ATask.model_validate(
+        {
+            "id": task_id,
+            "contextId": context_id,
+            "status": TaskStatus(
+                state=state,
+                message=status_message,
+                timestamp=datetime.now(UTC),
+            ),
+            "artifacts": [artifact],
+            "history": [request],
+            "metadata": {
+                "repository": payload.repository,
+                "run_id": payload.run_id,
+                "thread_id": snapshot.thread_id,
+                "publication": "disabled",
+            },
+        }
     )
 
 

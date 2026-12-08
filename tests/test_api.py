@@ -124,7 +124,7 @@ async def test_agent_card_is_a2a_discoverable() -> None:
     assert card["name"] == "ci-triage-agent"
     assert card["supportedInterfaces"] == [
         {
-            "url": "http://agent.example/a2a",
+            "url": "http://agent.example/a2a/v1",
             "protocolBinding": "HTTP+JSON",
             "protocolVersion": "1.0",
         }
@@ -156,6 +156,77 @@ async def test_agent_card_supports_etag_not_modified() -> None:
         )
 
     assert second.status_code == 304
+
+
+@pytest.mark.asyncio
+async def test_a2a_send_message_and_get_task(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    app = create_app(
+        ApiDependencies(
+            database_path=tmp_path / "api.sqlite",
+            model=FakeTriageModel(),
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        sent = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "messageId": "message-1",
+                    "contextId": "context-1",
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {
+                            "data": {
+                                "repository": fixture.source.repository,
+                                "run_id": fixture.source.run_id,
+                                "fixture": fixture.model_dump(mode="json"),
+                            }
+                        }
+                    ],
+                }
+            },
+        )
+        task = await client.get(f"/a2a/v1/tasks/{sent.json()['task']['id']}")
+
+    assert sent.status_code == 202
+    assert sent.json()["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+    assert sent.json()["task"]["metadata"]["publication"] == "disabled"
+    assert sent.json()["task"]["artifacts"][0]["parts"][0]["data"]["category"] == "lint"
+    assert task.json() == sent.json()["task"]
+
+
+@pytest.mark.asyncio
+async def test_a2a_rejects_non_user_and_missing_data() -> None:
+    app = create_app(ApiDependencies(model=FakeTriageModel()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://agent.example",
+    ) as client:
+        wrong_role = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "role": "ROLE_AGENT",
+                    "parts": [{"data": {"repository": "example/repo", "run_id": 1}}],
+                }
+            },
+        )
+        wrong_part = await client.post(
+            "/a2a/v1/message:send",
+            json={
+                "message": {
+                    "role": "ROLE_USER",
+                    "parts": [{"text": "diagnose it"}],
+                }
+            },
+        )
+
+    assert wrong_role.status_code == 422
+    assert wrong_part.status_code == 422
 
 
 @pytest.mark.asyncio
