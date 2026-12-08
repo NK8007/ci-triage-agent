@@ -164,6 +164,16 @@ class SendMessageRequest(BaseModel):
     message: A2AMessage
 
 
+class ReviewMessageData(BaseModel):
+    """Structured A2A human-review decision."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action: str
+    result: dict[str, Any] | None = None
+    feedback: str | None = Field(default=None, min_length=1)
+
+
 class SendMessageResponse(BaseModel):
     """A2A response wrapping a created task."""
 
