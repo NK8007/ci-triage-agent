@@ -35,6 +35,8 @@ from ci_triage_agent.graph import (
     start_triage,
     start_triage_async,
 )
+from ci_triage_agent.release_agent import ReleaseCheckerAgent
+from ci_triage_agent.release_checker import ReleaseCheckRequest
 from ci_triage_agent.review import ReviewDecision, ReviewSnapshot
 from ci_triage_agent.triage_model import TriageModel, create_triage_model
 
@@ -82,6 +84,20 @@ class ReviewResponse(BaseModel):
     thread_id: str
     awaiting_review: bool
     result: object
+
+
+class ReleaseCheckPayload(BaseModel):
+    """Caller-provided evidence for release readiness."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+    expected_branch: str = Field(default="main", min_length=1)
+    repository: Path = Field(default=Path("."))
+    ci_passed: bool
+    tests_passed: bool
+    coverage_percent: float = Field(ge=0, le=100)
 
 
 def create_app(dependencies: ApiDependencies | None = None) -> FastAPI:
@@ -171,6 +187,25 @@ def _router() -> Any:
         if task is None:
             raise HTTPException(status_code=404, detail="A2A task not found")
         return task
+
+    @router.post(
+        "/a2a/v1/release-check",
+        response_model=A2ATask,
+        response_model_by_alias=True,
+    )
+    async def a2a_release_check(payload: ReleaseCheckPayload) -> A2ATask:
+        request = ReleaseCheckRequest(
+            version=payload.version,
+            commit=payload.commit,
+            expected_branch=payload.expected_branch,
+        )
+        return ReleaseCheckerAgent().check(
+            request,
+            repository=payload.repository,
+            ci_passed=payload.ci_passed,
+            tests_passed=payload.tests_passed,
+            coverage_percent=payload.coverage_percent,
+        )
 
     @router.post("/triage", response_model=TriageStartResponse, status_code=202)
     async def start(

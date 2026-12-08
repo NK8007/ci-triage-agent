@@ -231,6 +231,16 @@ def build_agent_card(base_url: str) -> AgentCard:
                     "examples": ["Find similar undefined-name lint failures"],
                 },
                 {
+                    "id": "release-readiness",
+                    "name": "Release readiness check",
+                    "description": (
+                        "Checks commit, branch, version, lockfile, docs, CI, tests and "
+                        "coverage. It cannot merge, push or publish a release."
+                    ),
+                    "tags": ["release", "read-only", "evidence"],
+                    "examples": ["Check readiness for commit abc123 and version 0.1.0"],
+                },
+                {
                     "id": "human-review",
                     "name": "Human review checkpoint",
                     "description": (
