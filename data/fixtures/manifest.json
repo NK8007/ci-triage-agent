@@ -91,6 +91,20 @@
       "run_id": 47814595371,
       "category": "format",
       "content_digest": "a0ddbfe93c096b4da32bd4be90196b2521f2a7e2760809f7eca3b4d6e49992e9"
+    },
+    {
+      "filename": "home-assistant-47007065975.json",
+      "repository": "home-assistant/core",
+      "run_id": 47007065975,
+      "category": "infra",
+      "content_digest": "f285d0efea1f8703fbe2d5a6f1e2c91b3733b99677f209b4a9b3b3aaeaf8bb33"
+    },
+    {
+      "filename": "home-assistant-45665837734.json",
+      "repository": "home-assistant/core",
+      "run_id": 45665837734,
+      "category": "types",
+      "content_digest": "a1d4b4c3b036f3d6421ba8436c302f31f5f81e4561f8142eb8af0a8d1d5f0e1d"
     }
   ]
 }
