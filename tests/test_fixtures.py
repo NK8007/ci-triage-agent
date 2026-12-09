@@ -45,7 +45,7 @@ def test_initial_collection_manifest_matches_fixture() -> None:
         FIXTURE_PATH.parent / "manifest.json",
     )
 
-    assert len(manifest.fixtures) == 13
+    assert len(manifest.fixtures) == 15
     initial = next(entry for entry in manifest.fixtures if entry.run_id == 47639557296)
     assert initial.category is FailureCategory.LINT
     assert initial.content_digest == fixture_digest(load_fixture(FIXTURE_PATH))
