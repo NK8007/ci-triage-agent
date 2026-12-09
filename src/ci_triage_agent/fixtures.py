@@ -188,3 +188,11 @@ def validate_fixture_collection(directory: Path, manifest_path: Path) -> Fixture
         names = ", ".join(sorted(unregistered))
         raise ValueError(f"unregistered fixture files: {names}")
     return manifest
+
+
+def fixture_category_counts(manifest: FixtureManifest) -> dict[FailureCategory, int]:
+    """Count registered fixtures by manually reviewed category."""
+    counts = {category: 0 for category in FailureCategory}
+    for entry in manifest.fixtures:
+        counts[entry.category] += 1
+    return counts

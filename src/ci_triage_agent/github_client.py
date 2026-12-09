@@ -116,6 +116,7 @@ class GitHubActionsClient:
         )
         log_lines = self._extract_log_lines(log_archive)
         reduced = reduce_log(log_lines, max_lines=40)
+        error_signatures = reduced.error_signatures or (f"github-actions:job-failure:{run_id}",)
 
         head_sha = str(run["head_sha"])
         commit = await self._get_json(f"/repos/{owner}/{name}/commits/{head_sha}")
@@ -151,7 +152,7 @@ class GitHubActionsClient:
             ),
             jobs=jobs,
             log_excerpt=reduced.lines,
-            error_signatures=reduced.error_signatures,
+            error_signatures=error_signatures,
             changed_files=changed_files,
             diff_excerpt=_render_diff(commit.get("files", ())),
             codeowners=tuple(

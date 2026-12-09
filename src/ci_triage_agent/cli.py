@@ -14,6 +14,7 @@ from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.evaluation import evaluate_retrieval, write_evaluation_report
 from ci_triage_agent.fixtures import (
     TriageFixture,
+    fixture_category_counts,
     load_fixture,
     validate_fixture_collection,
     write_fixture,
@@ -80,6 +81,26 @@ def capture_fixture(
         console.print(f"[green]Captured fixture:[/green] {path}")
 
     asyncio.run(capture())
+
+
+@app.command("validate-fixtures")
+def validate_fixtures(
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", dir_okay=False, resolve_path=True),
+    ] = None,
+) -> None:
+    """Validate fixture files and report category coverage."""
+    manifest_path = manifest or fixture_dir / "manifest.json"
+    collection = validate_fixture_collection(fixture_dir, manifest_path)
+    counts = fixture_category_counts(collection)
+    console.print(f"[green]Valid fixtures:[/green] {len(collection.fixtures)}")
+    for category, count in counts.items():
+        console.print(f"- {category.value}: {count}")
 
 
 @app.command()
