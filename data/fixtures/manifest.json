@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "filename": "home-assistant-47639557296.json",
+      "repository": "home-assistant/core",
+      "run_id": 47639557296,
+      "category": "lint",
+      "content_digest": "8ac05cf2b20e6f023f87837b3860c379b5a1dc4169ec848b6f43401d1b31e882"
+    }
+  ]
+}

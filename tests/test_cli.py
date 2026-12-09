@@ -6,6 +6,7 @@ from typing import Any
 from typer.testing import CliRunner
 
 from ci_triage_agent.cli import app
+from ci_triage_agent.fixtures import load_fixture
 
 FIXTURE_DIR = Path(__file__).parents[1] / "data" / "fixtures"
 SNAPSHOT_PATH = Path(__file__).parents[0] / "snapshots" / "home-assistant-core-47639557296.md"
@@ -275,3 +276,43 @@ def test_cli_triage_can_load_optional_retrieval_index(
 
     assert result.exit_code == 0, result.output
     assert (tmp_path / "reports" / "home-assistant-core-47639557296.md").is_file()
+
+
+def test_cli_captures_fixture_and_manifest(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    fixture = load_fixture(FIXTURE_DIR / "home-assistant-47639557296.json")
+
+    class FakeClient:
+        def __init__(self, token: object) -> None:
+            del token
+
+        async def __aenter__(self) -> "FakeClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            del args
+
+        async def fetch_fixture(self, repository: str, run_id: int) -> Any:
+            assert repository == fixture.source.repository
+            assert run_id == fixture.source.run_id
+            return fixture
+
+    monkeypatch.setattr("ci_triage_agent.cli.GitHubActionsClient", FakeClient)
+    result = RUNNER.invoke(
+        app,
+        [
+            "capture-fixture",
+            "home-assistant/core",
+            "47639557296",
+            "--category",
+            "lint",
+            "--fixture-dir",
+            str(tmp_path / "fixtures"),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "fixtures" / "home-assistant-47639557296.json").is_file()
+    assert (tmp_path / "fixtures" / "manifest.json").is_file()

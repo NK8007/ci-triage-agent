@@ -3,7 +3,15 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from ci_triage_agent.fixtures import TriageFixture, load_fixture
+from ci_triage_agent.fixtures import (
+    TriageFixture,
+    fixture_digest,
+    load_fixture,
+    load_fixture_manifest,
+    validate_fixture_collection,
+    write_fixture,
+)
+from ci_triage_agent.models import FailureCategory
 
 FIXTURE_PATH = Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
 
@@ -28,3 +36,80 @@ def test_fixture_rejects_unknown_fields() -> None:
 
     with pytest.raises(ValidationError):
         TriageFixture.model_validate(payload)
+
+
+def test_initial_collection_manifest_matches_fixture() -> None:
+    manifest = validate_fixture_collection(
+        FIXTURE_PATH.parent,
+        FIXTURE_PATH.parent / "manifest.json",
+    )
+
+    assert len(manifest.fixtures) == 1
+    assert manifest.fixtures[0].category is FailureCategory.LINT
+    assert manifest.fixtures[0].content_digest == fixture_digest(load_fixture(FIXTURE_PATH))
+
+
+def test_write_fixture_updates_manifest(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    path, manifest = write_fixture(
+        fixture,
+        FailureCategory.LINT,
+        directory=tmp_path / "fixtures",
+        manifest_path=tmp_path / "manifest.json",
+    )
+
+    assert path.is_file()
+    assert manifest.fixtures[0].run_id == fixture.source.run_id
+    assert load_fixture_manifest(tmp_path / "manifest.json").fixtures[
+        0
+    ].content_digest == fixture_digest(fixture)
+
+
+def test_write_fixture_rejects_existing_file(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    write_fixture(
+        fixture,
+        FailureCategory.LINT,
+        directory=tmp_path,
+        manifest_path=tmp_path / "manifest.json",
+    )
+
+    with pytest.raises(FileExistsError):
+        write_fixture(
+            fixture,
+            FailureCategory.LINT,
+            directory=tmp_path,
+            manifest_path=tmp_path / "manifest.json",
+        )
+
+
+def test_validate_collection_rejects_digest_mismatch(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    write_fixture(
+        fixture,
+        FailureCategory.LINT,
+        directory=tmp_path,
+        manifest_path=tmp_path / "manifest.json",
+    )
+    fixture_path = tmp_path / "home-assistant-47639557296.json"
+    fixture_path.write_text(
+        fixture.model_copy(update={"log_excerpt": ("tampered",)}).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="digest"):
+        validate_fixture_collection(tmp_path, tmp_path / "manifest.json")
+
+
+def test_validate_collection_rejects_unregistered_file(tmp_path: Path) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    write_fixture(
+        fixture,
+        FailureCategory.LINT,
+        directory=tmp_path,
+        manifest_path=tmp_path / "manifest.json",
+    )
+    (tmp_path / "unknown.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="unregistered"):
+        validate_fixture_collection(tmp_path, tmp_path / "manifest.json")

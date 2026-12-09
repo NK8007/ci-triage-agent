@@ -1,5 +1,6 @@
 """Command-line interface for offline v0.1 triage."""
 
+import asyncio
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, cast
@@ -11,11 +12,17 @@ from rich.panel import Panel
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.evaluation import evaluate_retrieval, write_evaluation_report
-from ci_triage_agent.fixtures import TriageFixture, load_fixture
+from ci_triage_agent.fixtures import (
+    TriageFixture,
+    load_fixture,
+    validate_fixture_collection,
+    write_fixture,
+)
+from ci_triage_agent.github_client import GitHubActionsClient
 from ci_triage_agent.graph import resume_triage, start_triage
 from ci_triage_agent.indexing import MODEL_ID, MODEL_REVISION, Tokenizer
 from ci_triage_agent.ingest import ingest_corpus, load_retriever
-from ci_triage_agent.models import TriageResult
+from ci_triage_agent.models import FailureCategory, TriageResult
 from ci_triage_agent.reports import write_report
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
 from ci_triage_agent.triage_model import create_triage_model
@@ -35,6 +42,44 @@ class ReviewInput(StrEnum):
 @app.callback()
 def main() -> None:
     """Triage failed GitHub Actions runs."""
+
+
+@app.command("capture-fixture")
+def capture_fixture(
+    repo: Annotated[str, typer.Argument(help="Repository in owner/name form.")],
+    run_id: Annotated[int, typer.Argument(min=1, help="Failed GitHub Actions run ID.")],
+    category: Annotated[
+        FailureCategory,
+        typer.Option(help="Manually verified failure category."),
+    ],
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", dir_okay=False, resolve_path=True),
+    ] = None,
+    overwrite: Annotated[bool, typer.Option("--overwrite")] = False,
+) -> None:
+    """Fetch, reduce and register one failed run as a frozen fixture."""
+    manifest_path = manifest or fixture_dir / "manifest.json"
+
+    async def capture() -> None:
+        settings = Settings()
+        async with GitHubActionsClient(settings.github_token) as client:
+            fixture = await client.fetch_fixture(repo, run_id)
+        path, _ = write_fixture(
+            fixture,
+            category,
+            directory=fixture_dir,
+            manifest_path=manifest_path,
+            overwrite=overwrite,
+        )
+        validate_fixture_collection(fixture_dir, manifest_path)
+        console.print(f"[green]Captured fixture:[/green] {path}")
+
+    asyncio.run(capture())
 
 
 @app.command()
@@ -176,6 +221,7 @@ def _find_fixture(fixture_dir: Path, repo: str, run_id: int) -> TriageFixture:
     matches = [
         fixture
         for path in fixture_dir.glob("*.json")
+        if path.name != "manifest.json"
         if (fixture := load_fixture(path)).source.repository == repo
         and fixture.source.run_id == run_id
     ]
