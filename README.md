@@ -23,6 +23,18 @@ The command pauses for an `approve`, `edit`, or `reject` decision. Approving or 
 diagnosis writes a local report under `reports/`; it does not publish anything outside the machine.
 Rejected diagnoses return to investigation with the supplied feedback.
 
+## Capture fixtures
+
+Freeze one failed public run and register it in `data/fixtures/manifest.json`:
+
+```sh
+uv run cta capture-fixture home-assistant/core 47639557296 --category lint
+```
+
+The category is explicitly supplied after manual review; the collector does not guess it. Captured
+fixtures receive a canonical SHA-256 digest, and duplicate run IDs or unregistered files block
+collection validation. Use `--overwrite` only when intentionally replacing an existing fixture.
+
 ## Ingest a corpus
 
 The v0.2 ingest command accepts one JSON document per line:
