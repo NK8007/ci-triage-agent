@@ -35,6 +35,12 @@ The category is explicitly supplied after manual review; the collector does not 
 fixtures receive a canonical SHA-256 digest, and duplicate run IDs or unregistered files block
 collection validation. Use `--overwrite` only when intentionally replacing an existing fixture.
 
+Validate the full collection and print category coverage:
+
+```sh
+uv run cta validate-fixtures
+```
+
 ## Ingest a corpus
 
 The v0.2 ingest command accepts one JSON document per line:

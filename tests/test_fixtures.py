@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from ci_triage_agent.fixtures import (
     TriageFixture,
+    fixture_category_counts,
     fixture_digest,
     load_fixture,
     load_fixture_manifest,
@@ -44,9 +45,20 @@ def test_initial_collection_manifest_matches_fixture() -> None:
         FIXTURE_PATH.parent / "manifest.json",
     )
 
-    assert len(manifest.fixtures) == 1
-    assert manifest.fixtures[0].category is FailureCategory.LINT
-    assert manifest.fixtures[0].content_digest == fixture_digest(load_fixture(FIXTURE_PATH))
+    assert len(manifest.fixtures) == 6
+    initial = next(entry for entry in manifest.fixtures if entry.run_id == 47639557296)
+    assert initial.category is FailureCategory.LINT
+    assert initial.content_digest == fixture_digest(load_fixture(FIXTURE_PATH))
+
+
+def test_fixture_category_counts_include_zeros() -> None:
+    manifest = load_fixture_manifest(FIXTURE_PATH.parent / "manifest.json")
+
+    counts = fixture_category_counts(manifest)
+
+    assert counts[FailureCategory.LINT] >= 1
+    assert FailureCategory.FLAKY in counts
+    assert counts[FailureCategory.FLAKY] == 0
 
 
 def test_write_fixture_updates_manifest(tmp_path: Path) -> None:

@@ -92,6 +92,26 @@ async def test_fetches_failed_run_as_fixture() -> None:
 
 
 @pytest.mark.asyncio
+async def test_fetch_fixture_adds_generic_signature_without_diagnostic() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = _handler(request)
+        if request.url.path.endswith("/runs/123/logs"):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as archive:
+                archive.writestr(
+                    "job/setup.txt",
+                    "Failed to download action archive after 3 attempts.\n",
+                )
+            return httpx.Response(200, content=buffer.getvalue())
+        return response
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        fixture = await client.fetch_fixture("example/repo", 123)
+
+    assert fixture.error_signatures == ("github-actions:job-failure:123",)
+
+
+@pytest.mark.asyncio
 async def test_retries_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
 
