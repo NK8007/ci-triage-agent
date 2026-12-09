@@ -1,6 +1,7 @@
 """Read-only asynchronous GitHub Actions client."""
 
 import asyncio
+import base64
 import io
 import zipfile
 from datetime import datetime
@@ -38,6 +39,27 @@ class FailedRunSummary(BaseModel):
     url: str = Field(pattern=r"^https://")
     created_at: datetime
     updated_at: datetime
+
+
+class CommitDiff(BaseModel):
+    """Bounded textual commit diff returned to investigation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    files: tuple[ChangedFile, ...]
+    patch: str = Field(min_length=1)
+
+
+class FileAtCommit(BaseModel):
+    """Bounded UTF-8 file content at one immutable ref."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: str = Field(min_length=1)
+    ref: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+    sha: str = Field(pattern=r"^[0-9a-f]{40}$")
 
 
 class GitHubActionsClient:
@@ -124,8 +146,6 @@ class GitHubActionsClient:
             f"/repos/{owner}/{name}/contents/CODEOWNERS",
             params={"ref": head_sha},
         )
-        import base64
-
         codeowners = base64.b64decode(str(codeowners_payload["content"])).decode("utf-8")
         changed_files = tuple(
             ChangedFile(
@@ -216,6 +236,93 @@ class GitHubActionsClient:
         )
         return reduce_log(self._extract_log_lines(archive), max_lines=max_lines)
 
+    async def get_file_at_commit(
+        self,
+        repository: str,
+        path: str,
+        ref: str,
+        *,
+        max_bytes: int = 200_000,
+    ) -> FileAtCommit:
+        """Read one UTF-8 file at an immutable commit or ref."""
+        owner, name = _split_repository(repository)
+        normalized_path = _validate_repository_path(path)
+        if not ref.strip():
+            raise ValueError("ref must not be blank")
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be positive")
+        payload = await self._get_json(
+            f"/repos/{owner}/{name}/contents/{normalized_path}",
+            params={"ref": ref},
+        )
+        if payload.get("type") != "file" or payload.get("encoding") != "base64":
+            raise GitHubClientError(f"GitHub content is not a text file: {normalized_path}")
+        raw = base64.b64decode(str(payload["content"]))
+        if len(raw) > max_bytes:
+            raise GitHubClientError(f"GitHub file exceeded the {max_bytes}-byte safety limit")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitHubClientError(f"GitHub file is not valid UTF-8: {normalized_path}") from exc
+        return FileAtCommit(
+            path=normalized_path,
+            ref=ref,
+            content=content,
+            sha=str(payload["sha"]),
+        )
+
+    async def get_commit_diff(
+        self,
+        repository: str,
+        ref: str,
+        *,
+        max_bytes: int = 500_000,
+    ) -> CommitDiff:
+        """Read a bounded textual patch for one commit."""
+        owner, name = _split_repository(repository)
+        if not ref.strip():
+            raise ValueError("ref must not be blank")
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be positive")
+        payload = await self._get_json(f"/repos/{owner}/{name}/commits/{ref}")
+        changed_files = tuple(
+            ChangedFile(
+                path=str(item["filename"]),
+                status=str(item["status"]),
+                additions=int(item["additions"]),
+                deletions=int(item["deletions"]),
+            )
+            for item in payload.get("files", ())
+        )
+        patch = _render_diff(payload.get("files", ()))
+        if len(patch.encode("utf-8")) > max_bytes:
+            raise GitHubClientError(
+                f"GitHub commit diff exceeded the {max_bytes}-byte safety limit"
+            )
+        return CommitDiff(
+            sha=str(payload["sha"]),
+            files=changed_files,
+            patch=patch,
+        )
+
+    async def get_previous_runs(
+        self,
+        repository: str,
+        *,
+        before_run_id: int,
+        branch: str | None = None,
+        limit: int = 5,
+    ) -> tuple[FailedRunSummary, ...]:
+        """List failed runs older than one known run."""
+        if before_run_id < 1:
+            raise ValueError("before_run_id must be positive")
+        runs = await self.list_failed_runs(
+            repository,
+            branch=branch,
+            limit=min(limit + 25, 100),
+        )
+        return tuple(run for run in runs if run.run_id < before_run_id)[:limit]
+
     async def _get_json(
         self,
         path: str,
@@ -303,6 +410,13 @@ def _split_repository(repository: str) -> tuple[str, str]:
     if len(parts) != 2 or not all(parts):
         raise ValueError("repository must use owner/name format")
     return parts[0], parts[1]
+
+
+def _validate_repository_path(path: str) -> str:
+    normalized = path.replace("\\", "/").strip("/")
+    if not normalized or any(part in {"", ".", ".."} for part in normalized.split("/")):
+        raise ValueError("path must be a repository-relative file path")
+    return normalized
 
 
 def _parse_datetime(value: str) -> datetime:

@@ -59,6 +59,7 @@ def _handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
             json={
+                "sha": "a" * 40,
                 "files": [
                     {
                         "filename": "tests/test_sample.py",
@@ -67,7 +68,7 @@ def _handler(request: httpx.Request) -> httpx.Response:
                         "deletions": 1,
                         "patch": "@@ -1 +1,2 @@\n+VALUE",
                     }
-                ]
+                ],
             },
         )
     if request.url.path.endswith("/contents/CODEOWNERS"):
@@ -267,3 +268,97 @@ async def test_get_log_excerpt_rejects_invalid_line_limit() -> None:
     ) as client:
         with pytest.raises(ValueError, match="max_lines"):
             await client.get_log_excerpt("example/repo", 123, max_lines=101)
+
+
+@pytest.mark.asyncio
+async def test_get_file_at_commit_returns_bounded_text() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["ref"] == "abc123"
+        return httpx.Response(
+            200,
+            json={
+                "type": "file",
+                "encoding": "base64",
+                "sha": "a" * 40,
+                "content": base64.b64encode(b"hello\n").decode(),
+            },
+        )
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        result = await client.get_file_at_commit(
+            "example/repo",
+            "src/example.py",
+            "abc123",
+            max_bytes=20,
+        )
+
+    assert result.content == "hello\n"
+    assert result.path == "src/example.py"
+
+
+@pytest.mark.asyncio
+async def test_get_file_at_commit_rejects_binary_or_large_content() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "type": "file",
+                "encoding": "base64",
+                "sha": "a" * 40,
+                "content": base64.b64encode(b"\xff").decode(),
+            },
+        )
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(GitHubClientError, match="UTF-8"):
+            await client.get_file_at_commit("example/repo", "file.bin", "abc123")
+
+
+@pytest.mark.asyncio
+async def test_get_file_at_commit_rejects_path_traversal() -> None:
+    async with GitHubActionsClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(500))
+    ) as client:
+        with pytest.raises(ValueError, match="repository-relative"):
+            await client.get_file_at_commit("example/repo", "../secret", "abc123")
+
+
+@pytest.mark.asyncio
+async def test_get_commit_diff_returns_files_and_patch() -> None:
+    async with GitHubActionsClient(transport=httpx.MockTransport(_handler)) as client:
+        result = await client.get_commit_diff("example/repo", "a" * 40)
+
+    assert result.files[0].path == "tests/test_sample.py"
+    assert "+VALUE" in result.patch
+
+
+@pytest.mark.asyncio
+async def test_get_previous_runs_filters_older_failures() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "workflow_runs": [
+                    {
+                        "id": run_id,
+                        "name": "CI",
+                        "display_title": str(run_id),
+                        "head_branch": "main",
+                        "head_sha": "a" * 40,
+                        "html_url": f"https://github.com/example/repo/actions/runs/{run_id}",
+                        "created_at": "2026-01-01T00:00:00Z",
+                        "updated_at": "2026-01-01T00:01:00Z",
+                    }
+                    for run_id in (130, 120, 110)
+                ]
+            },
+        )
+
+    async with GitHubActionsClient(transport=httpx.MockTransport(handler)) as client:
+        runs = await client.get_previous_runs(
+            "example/repo",
+            before_run_id=125,
+            limit=1,
+        )
+
+    assert [run.run_id for run in runs] == [120]
