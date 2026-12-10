@@ -1,10 +1,13 @@
 """LangGraph workflow for deterministic v0.1 CI triage."""
 
+import asyncio
 import sqlite3
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NotRequired, Protocol, TypedDict, cast
 from uuid import uuid4
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -18,6 +21,11 @@ from langgraph.types import Command, interrupt
 from ci_triage_agent.codeowners import CodeOwners
 from ci_triage_agent.embeddings import EmbeddingsProvider
 from ci_triage_agent.fixtures import TriageFixture
+from ci_triage_agent.github_client import (
+    CommitDiff,
+    FailedRunSummary,
+    FileAtCommit,
+)
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path, reduce_log
 from ci_triage_agent.models import FailureCategory, TriageResult
 from ci_triage_agent.retrieval import HybridRetriever, search_similar_issues
@@ -25,6 +33,43 @@ from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewRequest, 
 from ci_triage_agent.tracing import MlflowTracingModel
 from ci_triage_agent.triage_model import TriageModel
 from ci_triage_agent.vector_store import SearchResult
+
+
+class InvestigationClient(Protocol):
+    """Read-only async GitHub methods needed during investigation."""
+
+    async def __aenter__(self) -> "InvestigationClient": ...
+
+    async def __aexit__(self, *args: object) -> None: ...
+
+    async def get_commit_diff(
+        self,
+        repository: str,
+        ref: str,
+        *,
+        max_bytes: int = 500_000,
+    ) -> CommitDiff: ...
+
+    async def get_file_at_commit(
+        self,
+        repository: str,
+        path: str,
+        ref: str,
+        *,
+        max_bytes: int = 200_000,
+    ) -> FileAtCommit: ...
+
+    async def get_previous_runs(
+        self,
+        repository: str,
+        *,
+        before_run_id: int,
+        branch: str | None = None,
+        limit: int = 5,
+    ) -> tuple[FailedRunSummary, ...]: ...
+
+
+GitHubClientFactory = Callable[[], InvestigationClient]
 
 _CHECKPOINT_TYPES = (
     ("ci_triage_agent.fixtures", "TriageFixture"),
@@ -59,6 +104,7 @@ def build_triage_graph(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> CompiledStateGraph[TriageState, None, TriageState, TriageState]:
     """Build the bounded v0.1 triage graph."""
     _validate_retrieval(retriever, embeddings)
@@ -70,12 +116,20 @@ def build_triage_graph(
         "investigate",
         lambda state: _trace_investigation(state, model, retriever, embeddings),
     )
+    if github_client_factory is not None:
+        builder.add_node(
+            "github_investigate",
+            lambda state: _github_investigate(state, github_client_factory),
+        )
+        builder.add_edge("extract_errors", "github_investigate")
+        builder.add_edge("github_investigate", "classify")
+    else:
+        builder.add_edge("extract_errors", "classify")
     builder.add_node("diagnose", lambda state: _diagnose(state, model))
     builder.add_node("human_review", lambda state: _human_review(state, model))
 
     builder.add_edge(START, "fetch_run")
     builder.add_edge("fetch_run", "extract_errors")
-    builder.add_edge("extract_errors", "classify")
     builder.add_conditional_edges(
         "classify",
         lambda state: _route_after_classification(state, bool(retriever)),
@@ -98,6 +152,7 @@ def run_triage(
     recursion_limit: int = 12,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> TriageResult:
     """Run the graph and return its structured diagnosis."""
     if recursion_limit < 1:
@@ -112,6 +167,7 @@ def run_triage(
             recursion_limit=recursion_limit,
             retriever=retriever,
             embeddings=embeddings,
+            github_client_factory=github_client_factory,
         )
         approved = resume_triage(
             model,
@@ -121,6 +177,7 @@ def run_triage(
             recursion_limit=recursion_limit,
             retriever=retriever,
             embeddings=embeddings,
+            github_client_factory=github_client_factory,
         )
     return approved.result
 
@@ -134,6 +191,7 @@ def start_triage(
     recursion_limit: int = 12,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> ReviewSnapshot:
     """Start triage and persist state when human review is reached."""
     if recursion_limit < 1:
@@ -147,6 +205,7 @@ def start_triage(
         recursion_limit,
         retriever,
         embeddings,
+        github_client_factory,
     )
     return _review_snapshot(active_thread_id, output)
 
@@ -160,6 +219,7 @@ def resume_triage(
     recursion_limit: int = 12,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> ReviewSnapshot:
     """Resume a persisted run with a validated human-review decision."""
     if recursion_limit < 1:
@@ -174,6 +234,7 @@ def resume_triage(
         recursion_limit,
         retriever,
         embeddings,
+        github_client_factory,
     )
     return _review_snapshot(thread_id, output)
 
@@ -213,6 +274,7 @@ async def start_triage_async(
     recursion_limit: int = 12,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> ReviewSnapshot:
     """Start triage with a shared PostgreSQL checkpointer."""
     if recursion_limit < 1:
@@ -226,6 +288,7 @@ async def start_triage_async(
         recursion_limit,
         retriever,
         embeddings,
+        github_client_factory,
     )
     return _review_snapshot(active_thread_id, output)
 
@@ -239,6 +302,7 @@ async def resume_triage_async(
     recursion_limit: int = 12,
     retriever: HybridRetriever | None = None,
     embeddings: EmbeddingsProvider | None = None,
+    github_client_factory: GitHubClientFactory | None = None,
 ) -> ReviewSnapshot:
     """Resume a PostgreSQL-backed graph after human review."""
     if recursion_limit < 1:
@@ -253,6 +317,7 @@ async def resume_triage_async(
         recursion_limit,
         retriever,
         embeddings,
+        github_client_factory,
     )
     return _review_snapshot(thread_id, output)
 
@@ -304,7 +369,10 @@ def _investigate(
     if feedback := state.get("review_feedback"):
         context.append(f"review feedback: {feedback}")
     output: dict[str, tuple[str, ...] | tuple[SearchResult, ...]] = {
-        "investigation_context": tuple(context)
+        "investigation_context": (
+            *state.get("investigation_context", ()),
+            *tuple(context),
+        )
     }
     if retriever is not None and embeddings is not None:
         query = " ".join(
@@ -321,6 +389,58 @@ def _investigate(
             repository=fixture.source.repository,
         )
     return output
+
+
+def _github_investigate(
+    state: TriageState,
+    client_factory: GitHubClientFactory,
+) -> dict[str, tuple[str, ...]]:
+    fixture = state["fixture"]
+    return {"investigation_context": _run_async(_collect_github_context(fixture, client_factory))}
+
+
+async def _collect_github_context(
+    fixture: TriageFixture,
+    client_factory: GitHubClientFactory,
+) -> tuple[str, ...]:
+    context: list[str] = []
+    async with client_factory() as client:
+        diff = await client.get_commit_diff(
+            fixture.source.repository,
+            fixture.source.head_sha,
+            max_bytes=50_000,
+        )
+        context.append(f"commit diff {diff.sha}:\n{diff.patch[:50_000]}")
+        for changed_file in fixture.changed_files[:3]:
+            file_at_commit = await client.get_file_at_commit(
+                fixture.source.repository,
+                changed_file.path,
+                fixture.source.head_sha,
+                max_bytes=20_000,
+            )
+            context.append(
+                f"file {file_at_commit.path} at {file_at_commit.ref}:\n"
+                f"{file_at_commit.content[:20_000]}"
+            )
+        previous = await client.get_previous_runs(
+            fixture.source.repository,
+            before_run_id=fixture.source.run_id,
+            branch=fixture.source.branch,
+            limit=3,
+        )
+        context.append(
+            "previous failed runs: " + ", ".join(f"{run.run_id} {run.title}" for run in previous)
+        )
+    return tuple(context)
+
+
+def _run_async(coroutine: Any) -> Any:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coroutine)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="cta-investigate") as executor:
+        return executor.submit(asyncio.run, coroutine).result()
 
 
 def _trace_investigation(
@@ -367,6 +487,7 @@ def _diagnose(
             owner,
             state.get("review_feedback"),
             state.get("retrieval_results", ()),
+            state.get("investigation_context", ()),
         ),
     }
 
@@ -405,6 +526,7 @@ def _invoke_persisted_graph(
     recursion_limit: int,
     retriever: HybridRetriever | None,
     embeddings: EmbeddingsProvider | None,
+    github_client_factory: GitHubClientFactory | None,
 ) -> TriageState:
     database_path.parent.mkdir(parents=True, exist_ok=True)
     serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
@@ -415,6 +537,7 @@ def _invoke_persisted_graph(
             checkpointer=checkpointer,
             retriever=retriever,
             embeddings=embeddings,
+            github_client_factory=github_client_factory,
         )
         return cast(
             "TriageState",
@@ -436,6 +559,7 @@ async def _invoke_persisted_graph_async(
     recursion_limit: int,
     retriever: HybridRetriever | None,
     embeddings: EmbeddingsProvider | None,
+    github_client_factory: GitHubClientFactory | None,
 ) -> TriageState:
     serializer = JsonPlusSerializer(allowed_msgpack_modules=_CHECKPOINT_TYPES)
     async with AsyncPostgresSaver.from_conn_string(
@@ -448,6 +572,7 @@ async def _invoke_persisted_graph_async(
             checkpointer=checkpointer,
             retriever=retriever,
             embeddings=embeddings,
+            github_client_factory=github_client_factory,
         )
         return cast(
             "TriageState",

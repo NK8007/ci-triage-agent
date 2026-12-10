@@ -10,6 +10,7 @@ from ci_triage_agent.config import (
     Settings,
 )
 from ci_triage_agent.fixtures import TriageFixture, load_fixture
+from ci_triage_agent.github_client import CommitDiff, FailedRunSummary, FileAtCommit
 from ci_triage_agent.graph import (
     get_triage_status,
     resume_triage,
@@ -297,6 +298,76 @@ def test_graph_uses_retrieval_context_in_diagnosis() -> None:
 
     assert any(item.source == source.url for item in result.evidence)
     assert any("Public issue #123" in item.detail for item in result.evidence)
+
+
+def test_graph_adds_bounded_github_investigation_context() -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+
+    class RecordingModel(FakeTriageModel):
+        context: tuple[str, ...] = ()
+
+        def diagnose(self, *args: Any, **kwargs: Any) -> Any:
+            self.context = kwargs.get("investigation_context", args[6] if len(args) > 6 else ())
+            return super().diagnose(*args, **kwargs)
+
+    class FakeClient:
+        async def __aenter__(self) -> "FakeClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            del args
+
+        async def get_commit_diff(self, repository: str, ref: str, **kwargs: Any) -> CommitDiff:
+            del kwargs
+            return CommitDiff(
+                sha=fixture.source.head_sha,
+                files=fixture.changed_files,
+                patch="diff --git a/file b/file\n+change",
+            )
+
+        async def get_file_at_commit(
+            self, repository: str, path: str, ref: str, **kwargs: Any
+        ) -> FileAtCommit:
+            del kwargs
+            return FileAtCommit(
+                path=path,
+                ref=ref,
+                content=f"content of {path}",
+                sha=fixture.source.head_sha,
+            )
+
+        async def get_previous_runs(
+            self, repository: str, **kwargs: Any
+        ) -> tuple[FailedRunSummary, ...]:
+            del repository, kwargs
+            return (
+                FailedRunSummary(
+                    repository=fixture.source.repository,
+                    run_id=fixture.source.run_id - 1,
+                    workflow=fixture.source.workflow,
+                    title="Previous failure",
+                    branch=fixture.source.branch,
+                    head_sha=fixture.source.head_sha,
+                    url=fixture.source.run_url.replace(
+                        str(fixture.source.run_id),
+                        str(fixture.source.run_id - 1),
+                    ),
+                    created_at=fixture.source.created_at,
+                    updated_at=fixture.source.updated_at,
+                ),
+            )
+
+    model = RecordingModel()
+    result = run_triage(
+        fixture,
+        model,
+        github_client_factory=FakeClient,
+    )
+
+    assert result.category is FailureCategory.LINT
+    assert any(item.startswith("commit diff") for item in model.context)
+    assert any(item.startswith("file ") for item in model.context)
+    assert any(item.startswith("previous failed runs") for item in model.context)
 
 
 def test_graph_rejects_partial_retrieval_configuration() -> None:

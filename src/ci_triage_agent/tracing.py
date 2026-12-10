@@ -77,6 +77,7 @@ class MlflowTracingModel:
         owner: str | None,
         review_feedback: str | None = None,
         retrieval_results: tuple[SearchResult, ...] = (),
+        investigation_context: tuple[str, ...] = (),
     ) -> TriageResult:
         """Trace diagnosis without recording logs, feedback or retrieved text."""
         return self._trace(
@@ -88,11 +89,13 @@ class MlflowTracingModel:
                 owner,
                 review_feedback,
                 retrieval_results,
+                investigation_context,
             ),
             attributes={
                 "category": category.value,
                 "has_owner": owner is not None,
                 "retrieval_result_count": len(retrieval_results),
+                "investigation_context_count": len(investigation_context),
                 "has_review_feedback": review_feedback is not None,
             },
         )

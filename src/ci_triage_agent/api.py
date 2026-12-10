@@ -61,6 +61,7 @@ class ApiDependencies:
         self.github_factory = github_factory
         self.snapshots: dict[str, ReviewSnapshot] = {}
         self.a2a_tasks: dict[str, A2ATask] = {}
+        self.github_investigators: dict[str, Any] = {}
 
 
 class TriageStartRequest(BaseModel):
@@ -168,10 +169,22 @@ def _router() -> Any:
         data = _a2a_data_part(payload.message, "triage requires")
         start_payload = TriageStartRequest.model_validate(data)
         fixture = start_payload.fixture or await _fetch_fixture(runtime, start_payload)
+        investigation_factory = (
+            None
+            if start_payload.fixture is not None
+            else lambda: GitHubActionsClient(runtime.settings.github_token)
+        )
         task_id = str(uuid4())
         thread_id = f"a2a-{task_id}"
-        snapshot = await _start_snapshot(runtime, fixture, thread_id)
+        snapshot = await _start_snapshot(
+            runtime,
+            fixture,
+            thread_id,
+            investigation_factory,
+        )
         runtime.snapshots[thread_id] = snapshot
+        if investigation_factory is not None:
+            runtime.github_investigators[thread_id] = investigation_factory
         task = _a2a_task_from_snapshot(
             task_id,
             payload.message.context_id,
@@ -252,8 +265,20 @@ def _router() -> Any:
         runtime: Annotated[ApiDependencies, Depends(_runtime)],
     ) -> TriageStartResponse:
         fixture = payload.fixture or await _fetch_fixture(runtime, payload)
+        investigation_factory = (
+            None
+            if payload.fixture is not None
+            else lambda: GitHubActionsClient(runtime.settings.github_token)
+        )
         thread_id = f"{payload.repository.replace('/', '-')}-{payload.run_id}"
-        snapshot = await _start_snapshot(runtime, fixture, thread_id)
+        snapshot = await _start_snapshot(
+            runtime,
+            fixture,
+            thread_id,
+            investigation_factory,
+        )
+        if investigation_factory is not None:
+            runtime.github_investigators[thread_id] = investigation_factory
         runtime.snapshots[thread_id] = snapshot
         return _response(snapshot)
 
@@ -265,7 +290,12 @@ def _router() -> Any:
     ) -> ReviewResponse:
         if thread_id not in runtime.snapshots:
             raise HTTPException(status_code=404, detail="triage thread not found")
-        snapshot = await _resume_snapshot(runtime, thread_id, decision)
+        snapshot = await _resume_snapshot(
+            runtime,
+            thread_id,
+            decision,
+            runtime.github_investigators.get(thread_id),
+        )
         runtime.snapshots[thread_id] = snapshot
         return _review_response(snapshot)
 
@@ -294,6 +324,7 @@ async def _start_snapshot(
     runtime: ApiDependencies,
     fixture: TriageFixture,
     thread_id: str,
+    github_client_factory: Any = None,
 ) -> ReviewSnapshot:
     if runtime.settings.checkpoint_backend is CheckpointBackend.POSTGRES:
         if runtime.settings.database_url is None:
@@ -303,6 +334,7 @@ async def _start_snapshot(
             runtime.model,
             database_url=runtime.settings.database_url.get_secret_value(),
             thread_id=thread_id,
+            github_client_factory=github_client_factory,
         )
     return await asyncio.to_thread(
         start_triage,
@@ -310,6 +342,7 @@ async def _start_snapshot(
         runtime.model,
         database_path=runtime.database_path,
         thread_id=thread_id,
+        github_client_factory=github_client_factory,
     )
 
 
@@ -317,6 +350,7 @@ async def _resume_snapshot(
     runtime: ApiDependencies,
     thread_id: str,
     decision: ReviewDecision,
+    github_client_factory: Any = None,
 ) -> ReviewSnapshot:
     if runtime.settings.checkpoint_backend is CheckpointBackend.POSTGRES:
         if runtime.settings.database_url is None:
@@ -326,6 +360,7 @@ async def _resume_snapshot(
             database_url=runtime.settings.database_url.get_secret_value(),
             thread_id=thread_id,
             decision=decision,
+            github_client_factory=github_client_factory,
         )
     return await asyncio.to_thread(
         resume_triage,
@@ -333,6 +368,7 @@ async def _resume_snapshot(
         database_path=runtime.database_path,
         thread_id=thread_id,
         decision=decision,
+        github_client_factory=github_client_factory,
     )
 
 
@@ -408,7 +444,12 @@ async def _continue_a2a_task(
     data = ReviewMessageData.model_validate(_a2a_data_part(message, "review requires"))
     decision = ReviewDecision.model_validate(data.model_dump())
     thread_id = str((task.metadata or {}).get("thread_id", ""))
-    snapshot = await _resume_snapshot(runtime, thread_id, decision)
+    snapshot = await _resume_snapshot(
+        runtime,
+        thread_id,
+        decision,
+        runtime.github_investigators.get(thread_id),
+    )
     runtime.snapshots[thread_id] = snapshot
     updated = _updated_a2a_task(task, message, snapshot)
     runtime.a2a_tasks[task.id] = updated
