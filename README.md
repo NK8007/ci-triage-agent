@@ -65,6 +65,18 @@ uv run cta eval data/index eval/golden.jsonl
 ```
 
 The JSON report includes the index manifest, `recall@k`, MRR, and per-query retrieved chunk IDs.
+The checked-in real-model baseline in `eval/real-nomic-baseline.json` uses the pinned Nomic
+revision with Sentence Transformers 5.7.0 and reports Recall@5=1.000 and MRR=1.000 over the
+three-query golden set.
+
+Run the network-enabled model contract and real retrieval checks explicitly:
+
+```sh
+uv run pytest -m integration tests/test_embeddings.py tests/test_real_retrieval.py
+```
+
+The default test suite excludes the `integration` marker, so ordinary CI remains offline and
+does not download a model.
 
 To augment diagnosis with indexed similar issues, pass an index to triage:
 

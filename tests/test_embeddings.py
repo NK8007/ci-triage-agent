@@ -137,3 +137,34 @@ def test_rejects_wrong_result_count() -> None:
 def test_rejects_invalid_batch_size() -> None:
     with pytest.raises(ValueError, match="batch_size"):
         SentenceTransformersEmbeddings(batch_size=0)
+
+
+@pytest.mark.integration
+def test_real_nomic_revision_contract() -> None:
+    provider = SentenceTransformersEmbeddings(batch_size=2)
+
+    documents = provider.embed_documents(("Ruff reported an undefined name.",))
+    queries = provider.embed_queries(("undefined import in lint",))
+
+    assert len(documents) == 1
+    assert len(queries) == 1
+    assert len(documents[0]) == 768
+    assert len(queries[0]) == 768
+    assert math.isclose(
+        math.sqrt(sum(value * value for value in documents[0])),
+        1.0,
+        abs_tol=1e-5,
+    )
+    similar = provider.embed_queries(
+        (
+            "undefined import in lint",
+            "checkout action returned too many requests",
+        )
+    )
+    lint_similarity = sum(
+        left * right for left, right in zip(similar[0], documents[0], strict=True)
+    )
+    infra_similarity = sum(
+        left * right for left, right in zip(similar[1], documents[0], strict=True)
+    )
+    assert lint_similarity > infra_similarity
