@@ -37,6 +37,7 @@ class DocumentSource(BaseModel):
     license: str = Field(min_length=1)
     attribution: str = Field(min_length=1)
     revision: str = Field(min_length=1)
+    path: str | None = Field(default=None, min_length=1)
 
 
 class IndexDocument(BaseModel):

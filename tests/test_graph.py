@@ -33,7 +33,7 @@ from ci_triage_agent.triage_model import (
     OpenAICompatibleTriageModel,
     create_triage_model,
 )
-from ci_triage_agent.vector_store import QdrantVectorStore
+from ci_triage_agent.vector_store import QdrantVectorStore, SearchResult
 
 FIXTURE_PATH = Path(__file__).parents[1] / "data" / "fixtures" / "home-assistant-47639557296.json"
 
@@ -298,6 +298,58 @@ def test_graph_uses_retrieval_context_in_diagnosis() -> None:
 
     assert any(item.source == source.url for item in result.evidence)
     assert any("Public issue #123" in item.detail for item in result.evidence)
+
+
+def test_graph_includes_documentation_retrieval(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixture = load_fixture(FIXTURE_PATH)
+    documentation = SearchResult(
+        score=0.5,
+        chunk=TextChunk(
+            chunk_id="docs:0",
+            document_id="docs",
+            index=0,
+            text="Review is required before reporting.",
+            token_count=6,
+            source=DocumentSource(
+                repository="NK8007/ci-triage-agent",
+                url="https://github.com/NK8007/ci-triage-agent/blob/main/README.md",
+                source_type="documentation",
+                license="MIT",
+                attribution="README",
+                revision="v0.5.0",
+                path="README.md",
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.graph.search_similar_issues",
+        lambda *args, **kwargs: (),
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.graph.search_docs",
+        lambda *args, **kwargs: (documentation,),
+    )
+
+    class Model(FakeTriageModel):
+        captured: tuple[SearchResult, ...] = ()
+
+        def diagnose(self, *args: Any, **kwargs: Any) -> Any:
+            self.captured = args[5] if len(args) > 5 else ()
+            return super().diagnose(*args, **kwargs)
+
+    model = Model()
+    retriever = HybridRetriever(
+        QdrantVectorStore(
+            IndexManifest(
+                runtime="sentence-transformers",
+                runtime_version="test",
+                corpus_version=0x0.to_bytes(32, "big").hex(),
+            )
+        )
+    )
+    run_triage(fixture, model, retriever=retriever, embeddings=StubEmbeddings())
+
+    assert model.captured == (documentation,)
 
 
 def test_graph_adds_bounded_github_investigation_context() -> None:

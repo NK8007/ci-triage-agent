@@ -17,6 +17,7 @@ from ci_triage_agent.graph import get_triage_status, resume_triage, start_triage
 from ci_triage_agent.ingest import load_retriever
 from ci_triage_agent.log_reduction import ReducedLog
 from ci_triage_agent.models import TriageResult
+from ci_triage_agent.retrieval import search_docs as retrieve_docs
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
 from ci_triage_agent.triage_model import create_triage_model
 from ci_triage_agent.vector_store import SearchResult
@@ -111,6 +112,31 @@ async def search_similar_issues(
         limit=limit,
         repository=repository,
         source_type=source_type,
+    )
+
+
+@server.tool()
+async def search_docs(
+    query: Annotated[
+        str, Field(min_length=1, description="Documentation question or failure context.")
+    ],
+    repository: Annotated[
+        str | None,
+        Field(pattern=r"^[^/]+/[^/]+$", description="Optional source repository filter."),
+    ] = None,
+    path: Annotated[str | None, Field(description="Optional exact repository path filter.")] = None,
+    limit: Annotated[int, Field(ge=1, le=20)] = 5,
+) -> tuple[SearchResult, ...]:
+    """Search locally indexed documentation with source attribution."""
+    settings = Settings()
+    retriever = load_retriever(settings.index_dir)
+    return retrieve_docs(
+        retriever,
+        SentenceTransformersEmbeddings(),
+        query,
+        repository=repository,
+        path=path,
+        limit=limit,
     )
 
 
