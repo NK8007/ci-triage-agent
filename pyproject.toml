@@ -19,6 +19,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
+    "einops>=0.8.2",
     "fastapi>=0.121,<1",
     "httpx>=0.28,<1",
     "langgraph>=1.0.5,<2",

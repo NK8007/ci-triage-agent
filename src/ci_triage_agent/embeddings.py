@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Callable, Sequence
+from types import MethodType
 from typing import Protocol, cast
 
 from ci_triage_agent.indexing import (
@@ -30,6 +31,10 @@ class SentenceTransformerLike(Protocol):
 
 
 ModelLoader = Callable[[str, str], SentenceTransformerLike]
+
+
+class _NomicAttentionModel(Protocol):
+    dtype: object
 
 
 class EmbeddingsProvider(Protocol):
@@ -113,11 +118,38 @@ class SentenceTransformersEmbeddings:
 def _load_sentence_transformer(model_id: str, revision: str) -> SentenceTransformerLike:
     from sentence_transformers import SentenceTransformer
 
-    return cast(
-        "SentenceTransformerLike",
-        SentenceTransformer(
-            model_id,
-            revision=revision,
-            trust_remote_code=True,
-        ),
+    model = SentenceTransformer(
+        model_id,
+        revision=revision,
+        trust_remote_code=True,
     )
+    for module in model.modules():
+        if module.__class__.__name__ == "NomicBertModel" and not hasattr(
+            module, "get_extended_attention_mask"
+        ):
+            module.get_extended_attention_mask = MethodType(_nomic_extended_attention_mask, module)
+    return cast("SentenceTransformerLike", model)
+
+
+def _nomic_extended_attention_mask(
+    self: object,
+    attention_mask: object,
+    input_shape: tuple[int, ...],
+    device: object = None,
+    dtype: object = None,
+) -> object:
+    import torch
+
+    model = cast("_NomicAttentionModel", self)
+    mask = cast("torch.Tensor", attention_mask)
+    mask_dtype = cast("torch.dtype | None", dtype) or cast("torch.dtype", model.dtype)
+    if mask.dim() == 3:
+        extended_mask = mask[:, None, :, :]
+    elif mask.dim() == 2:
+        extended_mask = mask[:, None, None, :]
+    else:
+        raise ValueError(
+            f"Wrong shape for input_ids (shape {input_shape}) or attention_mask "
+            f"(shape {mask.shape})"
+        )
+    return (1.0 - extended_mask.to(dtype=mask_dtype)) * torch.finfo(mask_dtype).min

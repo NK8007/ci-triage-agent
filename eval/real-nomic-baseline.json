@@ -1,0 +1,54 @@
+{
+  "k": 5,
+  "manifest": {
+    "chunk_overlap_tokens": 192,
+    "chunk_tokens": 1536,
+    "corpus_version": "b12617a61ae64a686010a8c63798bda8fec6127f16384f298901758abc91b5c5",
+    "dimension": 768,
+    "document_prefix": "search_document: ",
+    "max_input_tokens": 2048,
+    "model_id": "nomic-ai/nomic-embed-text-v1.5",
+    "model_revision": "e9b6763023c676ca8431644204f50c2b100d9aab",
+    "normalization": "l2",
+    "query_prefix": "search_query: ",
+    "runtime": "sentence-transformers",
+    "runtime_version": "5.7.0",
+    "schema_version": 1
+  },
+  "mrr": 1.0,
+  "queries": [
+    {
+      "query_id": "lint-undefined-name",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "example-lint:0",
+        "example-infra:0",
+        "example-dependencies:0"
+      ]
+    },
+    {
+      "query_id": "dependency-lock-package",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "example-dependencies:0",
+        "example-infra:0",
+        "example-lint:0"
+      ]
+    },
+    {
+      "query_id": "runner-timeout",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "example-infra:0",
+        "example-dependencies:0",
+        "example-lint:0"
+      ]
+    }
+  ],
+  "query_count": 3,
+  "recall_at_k": 1.0,
+  "schema_version": 1
+}
