@@ -16,9 +16,7 @@ REAL_BASELINE_PATH = ROOT / "eval" / "real-nomic-baseline.json"
 @pytest.mark.integration
 def test_real_nomic_retrieval_baseline(tmp_path: Path) -> None:
     embeddings = SentenceTransformersEmbeddings(batch_size=4)
-    tokenizer = AutoTokenizer.from_pretrained(  # type: ignore[no-untyped-call]
-        MODEL_ID, revision=MODEL_REVISION
-    )
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION)
     ingest_corpus(
         ROOT / "data" / "corpus" / "example.jsonl",
         tmp_path / "index",

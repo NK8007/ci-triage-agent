@@ -34,7 +34,6 @@ dependencies = [
     "qdrant-client>=1.15,<2",
     "sentence-transformers>=5.1,<6",
     "torch>=2.15.0,<3",
-    "transformers>=4.41,<5",
     "typer>=0.20.1,<1",
     "uvicorn[standard]>=0.38,<1",
 ]

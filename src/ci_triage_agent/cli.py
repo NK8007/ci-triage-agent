@@ -119,9 +119,7 @@ def ingest(
 
     tokenizer = cast(
         "Tokenizer",
-        AutoTokenizer.from_pretrained(  # type: ignore[no-untyped-call]
-            MODEL_ID, revision=MODEL_REVISION
-        ),
+        AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION),
     )
     result = ingest_corpus(
         corpus,
