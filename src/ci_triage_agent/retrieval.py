@@ -197,6 +197,39 @@ def search_similar_issues(
     )
 
 
+def search_docs(
+    retriever: HybridRetriever,
+    embeddings: EmbeddingsProvider,
+    query: str,
+    *,
+    repository: str | None = None,
+    path: str | None = None,
+    limit: int = 3,
+) -> tuple[SearchResult, ...]:
+    """Search documentation chunks with optional repository and path filters."""
+    if not query.strip():
+        raise ValueError("query must not be blank")
+    query_vectors = embeddings.embed_queries((query,))
+    if len(query_vectors) != 1:
+        raise ValueError("embedding provider returned an unexpected query count")
+    results = retriever.search(
+        query,
+        query_vectors[0],
+        limit=limit if path is None else limit * 4,
+        repository=repository,
+        source_type="documentation",
+    )
+    if path is not None:
+        normalized_path = path.strip("/")
+        results = tuple(
+            result
+            for result in results
+            if result.chunk.source.path is not None
+            and result.chunk.source.path.strip("/") == normalized_path
+        )
+    return results[:limit]
+
+
 def _tokenize(text: str) -> tuple[str, ...]:
     return tuple(match.group(0).casefold() for match in _TOKEN_PATTERN.finditer(text))
 

@@ -9,7 +9,7 @@ from ci_triage_agent.indexing import (
     TextChunk,
     corpus_version,
 )
-from ci_triage_agent.retrieval import BM25Index, HybridRetriever, search_similar_issues
+from ci_triage_agent.retrieval import BM25Index, HybridRetriever, search_docs, search_similar_issues
 from ci_triage_agent.vector_store import QdrantVectorStore
 
 
@@ -148,6 +148,48 @@ def test_search_similar_issues_is_read_only_and_repository_scoped(
 
     assert [item.chunk.chunk_id for item in results] == ["airflow:0"]
     assert retriever.dense_store.count() == 3
+
+
+def test_search_docs_filters_documentation_and_path(
+    manifest: IndexManifest,
+) -> None:
+    source = _source()
+    docs = source.model_copy(
+        update={
+            "source_type": "documentation",
+            "path": "README.md",
+            "url": "https://github.com/home-assistant/core/blob/dev/README.md",
+        }
+    )
+    chunk = TextChunk(
+        chunk_id="docs:0",
+        document_id="docs",
+        index=0,
+        text="How to configure the CLI and review a diagnosis",
+        token_count=9,
+        source=docs,
+    )
+    retriever = HybridRetriever(QdrantVectorStore(manifest))
+    retriever.upsert((chunk,), (_vector(0),))
+
+    class QueryEmbeddings:
+        def embed_documents(self, texts: Sequence[str]) -> tuple[tuple[float, ...], ...]:
+            del texts
+            return ()
+
+        def embed_queries(self, texts: Sequence[str]) -> tuple[tuple[float, ...], ...]:
+            del texts
+            return (_vector(0),)
+
+    results = search_docs(
+        retriever,
+        QueryEmbeddings(),
+        "review diagnosis",
+        repository="home-assistant/core",
+        path="README.md",
+    )
+
+    assert [item.chunk.chunk_id for item in results] == ["docs:0"]
 
 
 def test_rrf_is_deterministic_for_ties(

@@ -16,6 +16,7 @@ from ci_triage_agent.mcp_server import (
     get_triage_run_status,
     list_failed_runs,
     review_triage_run,
+    search_docs,
     search_similar_issues,
     server,
     triage_run,
@@ -78,6 +79,7 @@ def test_server_exposes_read_and_triage_tools() -> None:
         "get_log_excerpt",
         "search_similar_issues",
         "triage_run",
+        "search_docs",
         "get_triage_run_status",
         "review_triage_run",
     }.issubset({tool.name for tool in server._tool_manager.list_tools()})
@@ -296,7 +298,73 @@ def test_http_app_reuses_same_tools() -> None:
 
     assert server.name == "ci-triage-agent"
     assert app is not None
-    assert len(server._tool_manager.list_tools()) == 6
+    assert len(server._tool_manager.list_tools()) == 7
+
+
+@pytest.mark.asyncio
+async def test_search_docs_tool_uses_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = DocumentSource(
+        repository="NK8007/ci-triage-agent",
+        url="https://github.com/NK8007/ci-triage-agent/blob/main/README.md",
+        source_type="documentation",
+        license="MIT",
+        attribution="ci-triage-agent README",
+        revision="v0.5.0",
+        path="README.md",
+    )
+    expected = SearchResult(
+        score=0.5,
+        chunk=TextChunk(
+            chunk_id="docs:0",
+            document_id="docs",
+            index=0,
+            text="Run triage and review.",
+            token_count=4,
+            source=source,
+        ),
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server.load_retriever",
+        lambda path: object(),
+    )
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server.SentenceTransformersEmbeddings",
+        lambda: object(),
+    )
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "ci_triage_agent.mcp_server.retrieve_docs",
+        lambda retriever, embeddings, query, **kwargs: _record_docs_call(
+            calls, query, kwargs, expected
+        ),
+    )
+
+    result = await search_docs(
+        "human review",
+        repository="NK8007/ci-triage-agent",
+        path="README.md",
+        limit=2,
+    )
+
+    assert result == (expected,)
+    assert calls == [
+        {
+            "query": "human review",
+            "repository": "NK8007/ci-triage-agent",
+            "path": "README.md",
+            "limit": 2,
+        }
+    ]
+
+
+def _record_docs_call(
+    calls: list[dict[str, object]],
+    query: str,
+    kwargs: dict[str, object],
+    result: SearchResult,
+) -> tuple[SearchResult, ...]:
+    calls.append({"query": query, **kwargs})
+    return (result,)
 
 
 @pytest.mark.asyncio

@@ -28,7 +28,7 @@ from ci_triage_agent.github_client import (
 )
 from ci_triage_agent.log_reduction import ReducedLog, extract_error_path, reduce_log
 from ci_triage_agent.models import FailureCategory, TriageResult
-from ci_triage_agent.retrieval import HybridRetriever, search_similar_issues
+from ci_triage_agent.retrieval import HybridRetriever, search_docs, search_similar_issues
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewRequest, ReviewSnapshot
 from ci_triage_agent.tracing import MlflowTracingModel
 from ci_triage_agent.triage_model import TriageModel
@@ -388,6 +388,13 @@ def _investigate(
             query,
             repository=fixture.source.repository,
         )
+        docs = search_docs(
+            retriever,
+            embeddings,
+            query,
+            limit=2,
+        )
+        output["retrieval_results"] = (*output["retrieval_results"], *docs)
     return output
 
 

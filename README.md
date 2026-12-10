@@ -177,6 +177,7 @@ The server exposes:
 - `list_failed_runs(repository, branch, limit)`;
 - `get_log_excerpt(repository, run_id, max_lines)`;
 - `search_similar_issues(query, repository, source_type, limit)`;
+- `search_docs(query, repository, path, limit)`;
 - `triage_run(repository, run_id)` starts diagnosis and stops at human review.
 - `get_triage_run_status(thread_id)` reads a persisted MCP review;
 - `review_triage_run(thread_id, action, result, feedback)` resumes it only after an explicit
