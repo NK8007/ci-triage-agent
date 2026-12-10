@@ -3,7 +3,7 @@
   "manifest": {
     "chunk_overlap_tokens": 192,
     "chunk_tokens": 1536,
-    "corpus_version": "b12617a61ae64a686010a8c63798bda8fec6127f16384f298901758abc91b5c5",
+    "corpus_version": "89f1347d2ced02fc48e8a5604208182dece83621e2def0f4633abe3e84e15d60",
     "dimension": 768,
     "document_prefix": "search_document: ",
     "max_input_tokens": 2048,
