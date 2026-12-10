@@ -8,8 +8,9 @@ An AI agent that triages failed GitHub Actions runs. It reads the logs, finds si
 proposes a root cause and an owner, and waits for a human to approve the diagnosis before anything
 is published.
 
-> **Status:** v0.5 portfolio prototype. The repository includes the completed v0.1-v0.5 roadmap,
-> offline demos, service and protocol integrations, tests, and supply-chain checks.
+> **Status:** v0.6 portfolio prototype. The repository includes the completed v0.1-v0.6 roadmap,
+> frozen CI fixtures, richer investigation context, documentation retrieval, real embedding
+> validation, offline demos, service and protocol integrations, tests, and supply-chain checks.
 
 ## Offline CLI
 
@@ -253,6 +254,7 @@ flowchart TD
 | v0.3 | Async FastAPI service, Docker Compose, tracing and cost tracking |
 | v0.4 | MCP server |
 | v0.5 | A2A and a multi-agent supervisor |
+| v0.6 | Fixture capture, investigation context and documentation search with real Nomic embeddings |
 
 ## Development
 
