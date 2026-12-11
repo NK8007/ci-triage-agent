@@ -123,7 +123,10 @@ class GitHubActionsClient:
         run = await self._get_json(f"/repos/{owner}/{name}/actions/runs/{run_id}")
         if run.get("conclusion") != "failure":
             raise GitHubClientError(f"run {run_id} did not fail")
-        jobs_payload = await self._get_json(f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs")
+        jobs_payload = await self._get_json(
+            f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs",
+            params={"per_page": "100"},
+        )
         jobs = tuple(
             self._map_job(job)
             for job in jobs_payload.get("jobs", ())

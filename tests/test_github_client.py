@@ -38,6 +38,7 @@ def _handler(request: httpx.Request) -> httpx.Response:
             },
         )
     if request.url.path.endswith("/runs/123/jobs"):
+        assert request.url.params["per_page"] == "100"
         return httpx.Response(
             200,
             json={

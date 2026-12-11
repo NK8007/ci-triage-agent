@@ -45,21 +45,27 @@ def test_initial_collection_manifest_matches_fixture() -> None:
         FIXTURE_PATH.parent / "manifest.json",
     )
 
-    assert len(manifest.fixtures) == 15
+    assert len(manifest.fixtures) == 40
     initial = next(entry for entry in manifest.fixtures if entry.run_id == 47639557296)
     assert initial.category is FailureCategory.LINT
     assert initial.content_digest == fixture_digest(load_fixture(FIXTURE_PATH))
 
 
-def test_fixture_category_counts_include_zeros() -> None:
+def test_fixture_category_counts_cover_supported_failure_modes() -> None:
     manifest = load_fixture_manifest(FIXTURE_PATH.parent / "manifest.json")
 
     counts = fixture_category_counts(manifest)
 
-    assert counts[FailureCategory.LINT] >= 1
-    assert FailureCategory.FLAKY in counts
-    assert counts[FailureCategory.FLAKY] == 0
-    assert counts[FailureCategory.TEST] >= 1
+    for category in (
+        FailureCategory.LINT,
+        FailureCategory.FORMAT,
+        FailureCategory.TEST,
+        FailureCategory.TYPES,
+        FailureCategory.DEPENDENCIES,
+        FailureCategory.FLAKY,
+        FailureCategory.INFRA,
+    ):
+        assert counts[category] >= 1
 
 
 def test_write_fixture_updates_manifest(tmp_path: Path) -> None:
