@@ -11,7 +11,11 @@ from rich.panel import Panel
 
 from ci_triage_agent.config import Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
-from ci_triage_agent.evaluation import evaluate_retrieval, write_evaluation_report
+from ci_triage_agent.evaluation import (
+    evaluate_retrieval,
+    validate_golden_collection,
+    write_evaluation_report,
+)
 from ci_triage_agent.fixtures import (
     TriageFixture,
     fixture_category_counts,
@@ -160,6 +164,40 @@ def evaluate(
     console.print(
         f"[green]Recall@{k}:[/green] {report.recall_at_k:.3f} "
         f"[green]MRR:[/green] {report.mrr:.3f} -> {output}"
+    )
+
+
+@app.command("validate-golden")
+def validate_golden(
+    golden: Annotated[
+        Path,
+        typer.Argument(help="JSONL golden dataset.", dir_okay=False, resolve_path=True),
+    ] = Path("eval/golden.jsonl"),
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", dir_okay=False, resolve_path=True),
+    ] = None,
+    index_dir: Annotated[
+        Path,
+        typer.Option("--index-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/index"),
+) -> None:
+    """Validate golden labels, temporal splits and corpus leakage."""
+    queries = validate_golden_collection(
+        golden,
+        fixture_dir,
+        manifest or fixture_dir / "manifest.json",
+        index_dir,
+    )
+    validation = sum(query.split == "validation" for query in queries)
+    test = sum(query.split == "test" for query in queries)
+    console.print(
+        f"[green]Valid golden queries:[/green] {len(queries)} "
+        f"(validation={validation}, test={test})"
     )
 
 

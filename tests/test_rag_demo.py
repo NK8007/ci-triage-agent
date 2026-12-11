@@ -43,11 +43,11 @@ def test_rag_demo_runs_ingest_eval_and_triage(tmp_path: Path) -> None:
         embeddings=embeddings,
     )
 
-    assert report.recall_at_k == 1.0
-    assert report.mrr == 1.0
+    assert report.recall_at_k >= 0.8
+    assert report.mrr >= 0.3
     assert {item.source for item in result.evidence} >= {
         "reduced_log",
-        "https://github.com/home-assistant/core/issues/1",
+        "https://github.com/NK8007/ci-triage-agent/blob/v0.6.0/data/corpus/example.jsonl",
     }
     expected = (ROOT / "tests" / "snapshots" / "home-assistant-core-47639557296-rag.md").read_text(
         encoding="utf-8"

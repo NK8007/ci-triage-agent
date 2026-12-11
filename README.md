@@ -71,8 +71,17 @@ uv run cta eval data/index eval/golden.jsonl
 
 The JSON report includes the index manifest, `recall@k`, MRR, and per-query retrieved chunk IDs.
 The checked-in real-model baseline in `eval/real-nomic-baseline.json` uses the pinned Nomic
-revision with Sentence Transformers 5.7.0 and reports Recall@5=1.000 and MRR=1.000 over the
-three-query golden set.
+revision with Sentence Transformers 5.7.0 and 30 manually labelled queries. Every query links to
+a frozen fixture, an expected category and a temporal `validation` or `test` split. The baseline
+reports Recall@5=1.000 and MRR=0.708. The baseline and corpus manifest are regenerated together
+whenever either side changes; category and split coverage is documented in
+[`eval/golden-coverage.md`](eval/golden-coverage.md).
+
+Validate fixture links, relevant chunks, split ordering and direct data leakage before evaluation:
+
+```sh
+uv run cta validate-golden
+```
 
 Run the network-enabled model contract and real retrieval checks explicitly:
 
@@ -101,8 +110,8 @@ For a one-command v0.2 demonstration on PowerShell:
 
 The demo runs `ingest`, evaluates the golden queries, and triages the frozen CI fixture with
 hybrid retrieval. It uses deterministic demo embeddings, needs no model download or API key, and
-leaves `eval/report.json` plus `reports/home-assistant-core-47639557296.md`. The baseline sample
-currently reports Recall@5 and MRR of 1.000.
+leaves `eval/report.json` plus `reports/home-assistant-core-47639557296.md`. Demo metrics are not
+the real-model baseline because deterministic vectors intentionally delegate ranking to BM25.
 
 The earlier triage-only demonstration remains available as `examples/offline-demo.ps1`.
 
