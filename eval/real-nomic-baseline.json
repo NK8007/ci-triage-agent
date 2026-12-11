@@ -3,7 +3,7 @@
   "manifest": {
     "chunk_overlap_tokens": 192,
     "chunk_tokens": 1536,
-    "corpus_version": "89f1347d2ced02fc48e8a5604208182dece83621e2def0f4633abe3e84e15d60",
+    "corpus_version": "8a8d7aefc306c8a904c3b50b3213b6dae7719a4ee2dfb89635a677b961db46b4",
     "dimension": 768,
     "document_prefix": "search_document: ",
     "max_input_tokens": 2048,
@@ -15,40 +15,370 @@
     "runtime_version": "5.7.0",
     "schema_version": 1
   },
-  "mrr": 1.0,
+  "mrr": 0.7083333333333334,
   "queries": [
     {
-      "query_id": "lint-undefined-name",
+      "query_id": "validation-qbittorrent-diagnostics",
       "recall_at_k": 1.0,
       "reciprocal_rank": 1.0,
       "retrieved_chunk_ids": [
-        "example-lint:0",
-        "example-infra:0",
-        "example-dependencies:0"
+        "ci-test:0",
+        "ci-dependencies:0",
+        "ci-format:0",
+        "ci-lint:0",
+        "ci-types:0"
       ]
     },
     {
-      "query_id": "dependency-lock-package",
+      "query_id": "validation-sonos-poll-warning",
       "recall_at_k": 1.0,
-      "reciprocal_rank": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
       "retrieved_chunk_ids": [
-        "example-dependencies:0",
-        "example-infra:0",
-        "example-lint:0"
+        "ci-infra:0",
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-flaky:0",
+        "ci-format:0"
       ]
     },
     {
-      "query_id": "runner-timeout",
+      "query_id": "validation-wled-reconnect-count",
       "recall_at_k": 1.0,
       "reciprocal_rank": 1.0,
       "retrieved_chunk_ids": [
-        "example-infra:0",
-        "example-dependencies:0",
-        "example-lint:0"
+        "ci-test:0",
+        "ci-infra:0",
+        "ci-flaky:0",
+        "ci-types:0",
+        "ci-lint:0"
+      ]
+    },
+    {
+      "query_id": "validation-roomba-clean-time",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-lint:0",
+        "ci-dependencies:0",
+        "ci-infra:0"
+      ]
+    },
+    {
+      "query_id": "validation-google-dns-disabled",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-infra:0",
+        "ci-format:0"
+      ]
+    },
+    {
+      "query_id": "validation-condition-timeout",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-format:0",
+        "ci-lint:0",
+        "ci-dependencies:0"
+      ]
+    },
+    {
+      "query_id": "validation-bootstrap-typeerror",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-test:0",
+        "ci-flaky:0",
+        "ci-types:0",
+        "ci-dependencies:0",
+        "ci-lint:0"
+      ]
+    },
+    {
+      "query_id": "validation-system-monitor-prek",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-format:0",
+        "ci-lint:0",
+        "ci-dependencies:0",
+        "ci-infra:0",
+        "ci-test:0"
+      ]
+    },
+    {
+      "query_id": "validation-velbus-split-tests",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.25,
+      "retrieved_chunk_ids": [
+        "ci-infra:0",
+        "ci-flaky:0",
+        "ci-format:0",
+        "ci-test:0",
+        "ci-dependencies:0"
+      ]
+    },
+    {
+      "query_id": "validation-lingering-theben-task",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-format:0",
+        "ci-dependencies:0",
+        "ci-lint:0"
+      ]
+    },
+    {
+      "query_id": "validation-anthropic-restore",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-types:0",
+        "ci-lint:0",
+        "ci-infra:0"
+      ]
+    },
+    {
+      "query_id": "validation-bambu-anthropic-failure",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-lint:0",
+        "ci-types:0",
+        "ci-format:0"
+      ]
+    },
+    {
+      "query_id": "validation-action-download-rate-limit",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-infra:0",
+        "ci-flaky:0",
+        "ci-dependencies:0",
+        "ci-format:0",
+        "ci-lint:0"
+      ]
+    },
+    {
+      "query_id": "validation-recorder-setup-rate-limit",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-infra:0",
+        "ci-lint:0",
+        "ci-format:0",
+        "ci-flaky:0",
+        "ci-types:0"
+      ]
+    },
+    {
+      "query_id": "validation-kulersky-mypy",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-types:0",
+        "ci-format:0",
+        "ci-flaky:0",
+        "ci-test:0",
+        "ci-dependencies:0"
+      ]
+    },
+    {
+      "query_id": "test-template-unload-state",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-test:0",
+        "ci-lint:0",
+        "ci-format:0",
+        "ci-dependencies:0",
+        "ci-types:0"
+      ]
+    },
+    {
+      "query_id": "test-energy-preferences",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-dependencies:0",
+        "ci-test:0",
+        "ci-flaky:0",
+        "ci-lint:0",
+        "ci-types:0"
+      ]
+    },
+    {
+      "query_id": "test-energy-pylint-followup",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-dependencies:0",
+        "ci-infra:0",
+        "ci-flaky:0"
+      ]
+    },
+    {
+      "query_id": "test-thermostat-services",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-dependencies:0",
+        "ci-test:0",
+        "ci-lint:0",
+        "ci-format:0",
+        "ci-types:0"
+      ]
+    },
+    {
+      "query_id": "test-cache-action-install",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-format:0",
+        "ci-infra:0",
+        "ci-dependencies:0",
+        "ci-lint:0",
+        "ci-flaky:0"
+      ]
+    },
+    {
+      "query_id": "test-database-package-install",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-infra:0",
+        "ci-flaky:0",
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-dependencies:0"
+      ]
+    },
+    {
+      "query_id": "test-zwave-runner-setup",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-dependencies:0",
+        "ci-infra:0",
+        "ci-format:0",
+        "ci-flaky:0",
+        "ci-test:0"
+      ]
+    },
+    {
+      "query_id": "test-write-file-infra",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-dependencies:0",
+        "ci-infra:0",
+        "ci-format:0",
+        "ci-types:0",
+        "ci-test:0"
+      ]
+    },
+    {
+      "query_id": "test-media-enum-format",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-format:0",
+        "ci-flaky:0",
+        "ci-dependencies:0",
+        "ci-test:0",
+        "ci-lint:0"
+      ]
+    },
+    {
+      "query_id": "test-tplink-pylint",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-format:0",
+        "ci-dependencies:0",
+        "ci-flaky:0"
+      ]
+    },
+    {
+      "query_id": "test-coolmaster-dependency",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-dependencies:0",
+        "ci-infra:0",
+        "ci-lint:0",
+        "ci-test:0",
+        "ci-types:0"
+      ]
+    },
+    {
+      "query_id": "test-googlewifi-undefined-name",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "retrieved_chunk_ids": [
+        "ci-format:0",
+        "ci-lint:0",
+        "ci-infra:0",
+        "ci-test:0",
+        "ci-flaky:0"
+      ]
+    },
+    {
+      "query_id": "test-mcstatus-undefined-name",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
+      "retrieved_chunk_ids": [
+        "ci-format:0",
+        "ci-dependencies:0",
+        "ci-lint:0",
+        "ci-infra:0",
+        "ci-test:0"
+      ]
+    },
+    {
+      "query_id": "test-zonneplan-imports",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-lint:0",
+        "ci-format:0",
+        "ci-types:0",
+        "ci-dependencies:0",
+        "ci-infra:0"
+      ]
+    },
+    {
+      "query_id": "test-fritz-stale-mesh",
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "retrieved_chunk_ids": [
+        "ci-test:0",
+        "ci-lint:0",
+        "ci-flaky:0",
+        "ci-infra:0",
+        "ci-dependencies:0"
       ]
     }
   ],
-  "query_count": 3,
+  "query_count": 30,
   "recall_at_k": 1.0,
   "schema_version": 1
 }

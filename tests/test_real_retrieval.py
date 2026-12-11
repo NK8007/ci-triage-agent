@@ -36,5 +36,5 @@ def test_real_nomic_retrieval_baseline(tmp_path: Path) -> None:
     assert report == baseline
     assert report.manifest.model_id == MODEL_ID
     assert report.manifest.model_revision == MODEL_REVISION
-    assert report.recall_at_k == 1.0
-    assert report.mrr == 1.0
+    assert report.recall_at_k >= 0.9
+    assert report.mrr >= 0.5

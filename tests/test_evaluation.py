@@ -9,9 +9,11 @@ from ci_triage_agent.evaluation import (
     GoldenQuery,
     evaluate_retrieval,
     load_golden,
+    validate_golden_collection,
     write_evaluation_report,
 )
 from ci_triage_agent.ingest import ingest_corpus
+from ci_triage_agent.models import FailureCategory
 
 
 class WordTokenizer:
@@ -99,11 +101,18 @@ def _golden(tmp_path: Path) -> Path:
                 "query": "undefined Home Assistant sensor",
                 "relevant_chunk_ids": ["target:0"],
                 "repository": "home-assistant/core",
+                "fixture_run_id": 1,
+                "expected_category": "lint",
+                "split": "validation",
             },
             {
                 "query_id": "q2",
                 "query": "network timeout",
                 "relevant_chunk_ids": ["other:0"],
+                "repository": "home-assistant/core",
+                "fixture_run_id": 2,
+                "expected_category": "infra",
+                "split": "test",
             },
         ],
     )
@@ -147,6 +156,10 @@ def test_load_golden_rejects_duplicate_query_ids(tmp_path: Path) -> None:
         "query_id": "duplicate",
         "query": "question",
         "relevant_chunk_ids": ["doc:0"],
+        "repository": "home-assistant/core",
+        "fixture_run_id": 1,
+        "expected_category": "lint",
+        "split": "validation",
     }
     _write_jsonl(path, [query, query])
 
@@ -160,6 +173,10 @@ def test_golden_query_rejects_duplicate_relevant_chunks() -> None:
             query_id="query",
             query="question",
             relevant_chunk_ids=("doc:0", "doc:0"),
+            repository="home-assistant/core",
+            fixture_run_id=1,
+            expected_category=FailureCategory.LINT,
+            split="validation",
         )
 
 
@@ -179,3 +196,34 @@ def test_load_golden_reports_bad_line(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="line 1"):
         load_golden(path)
+
+
+def test_checked_in_golden_collection_has_temporal_splits(tmp_path: Path) -> None:
+    root = Path(__file__).parents[1]
+    checked_index = tmp_path / "checked-index"
+    ingest_corpus(
+        root / "data" / "corpus" / "example.jsonl",
+        checked_index,
+        tokenizer=WordTokenizer(),
+        embeddings=FakeEmbeddings(),
+    )
+
+    queries = validate_golden_collection(
+        root / "eval" / "golden.jsonl",
+        root / "data" / "fixtures",
+        root / "data" / "fixtures" / "manifest.json",
+        checked_index,
+    )
+
+    assert len(queries) == 30
+    assert sum(query.split == "validation" for query in queries) == 15
+    assert sum(query.split == "test" for query in queries) == 15
+    assert {query.expected_category for query in queries} == {
+        "lint",
+        "format",
+        "test",
+        "types",
+        "dependencies",
+        "flaky",
+        "infra",
+    }
