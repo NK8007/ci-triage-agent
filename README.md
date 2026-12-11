@@ -42,6 +42,10 @@ Validate the full collection and print category coverage:
 uv run cta validate-fixtures
 ```
 
+The v0.7 fixture snapshot contains 40 reviewed `home-assistant/core` CI failures from the
+`dev` branch. Its category report and selection rules are recorded in
+[`data/fixtures/coverage.md`](data/fixtures/coverage.md).
+
 ## Ingest a corpus
 
 The v0.2 ingest command accepts one JSON document per line:
