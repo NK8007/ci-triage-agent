@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     mlflow_experiment: str = "ci-triage-agent"
     input_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
+    judge: OpenAICompatibleProfile | None = None
+    model_eval_max_cases: int = Field(default=30, ge=1)
+    model_eval_max_judge_cost_usd: float = Field(default=1.0, gt=0.0)
+    model_eval_judge_input_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
+    model_eval_judge_output_cost_per_million_tokens: float = Field(default=0.0, ge=0.0)
     index_dir: Path = Path("data/index")
     mcp_database_path: Path = Path(".cta/mcp.sqlite")
     mcp_http_host: str = "127.0.0.1"
@@ -95,6 +100,13 @@ class Settings(BaseSettings):
             raise ValueError("the selfhosted profile requires selfhosted configuration")
         if self.checkpoint_backend is CheckpointBackend.POSTGRES and self.database_url is None:
             raise ValueError("the postgres checkpoint backend requires database_url")
+        if (
+            self.judge is not None
+            and self.model_eval_judge_input_cost_per_million_tokens
+            + self.model_eval_judge_output_cost_per_million_tokens
+            <= 0
+        ):
+            raise ValueError("judge configuration requires non-zero token pricing")
         return self
 
     @property

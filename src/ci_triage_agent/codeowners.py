@@ -28,7 +28,7 @@ class CodeOwnerMatch(BaseModel):
 
 
 class CodeOwners(BaseModel):
-    """Parsed CODEOWNERS rules with last-match-wins lookup."""
+    """Parsed CODEOWNERS rules with ownerless clears and last-match-wins lookup."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -51,10 +51,6 @@ class CodeOwners(BaseModel):
             if negated and owners:
                 raise ValueError(
                     f"negated CODEOWNERS pattern cannot have owners on line {line_number}"
-                )
-            if not negated and not owners:
-                raise ValueError(
-                    f"CODEOWNERS pattern requires at least one owner on line {line_number}"
                 )
             rules.append(
                 CodeOwnerRule(

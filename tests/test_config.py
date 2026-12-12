@@ -24,6 +24,16 @@ def test_local_profile_has_openai_compatible_defaults() -> None:
     assert settings.local.model == "qwen3:4b"
 
 
+def test_judge_requires_non_zero_token_pricing() -> None:
+    with pytest.raises(ValidationError, match="non-zero token pricing"):
+        Settings(
+            judge=OpenAICompatibleProfile(
+                base_url="https://judge.example/v1",
+                model="judge-model",
+            )
+        )
+
+
 def test_api_profile_requires_configuration() -> None:
     with pytest.raises(ValidationError, match="the api profile requires api configuration"):
         Settings(profile=ProviderProfileName.API)
