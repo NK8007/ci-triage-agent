@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -83,14 +83,15 @@ def ingest_corpus(
     *,
     tokenizer: Tokenizer,
     embeddings: EmbeddingsProvider,
-    runtime: Literal["sentence-transformers", "tei"] = "sentence-transformers",
+    runtime: Literal["sentence-transformers", "tei"] | None = None,
     runtime_version: str | None = None,
 ) -> IngestResult:
     """Chunk, embed and persist a corpus plus its validated manifest."""
     documents = load_corpus(corpus_path)
     version = runtime_version or _embedding_runtime_version(embeddings)
+    active_runtime = runtime or _embedding_runtime(embeddings)
     manifest = IndexManifest(
-        runtime=runtime,
+        runtime=active_runtime,
         runtime_version=version,
         corpus_version=corpus_version(documents),
     )
@@ -169,6 +170,15 @@ def _embedding_runtime_version(embeddings: EmbeddingsProvider) -> str:
     if not isinstance(runtime_version, str) or not runtime_version:
         raise ValueError("embedding provider must expose runtime_version")
     return runtime_version
+
+
+def _embedding_runtime(
+    embeddings: EmbeddingsProvider,
+) -> Literal["sentence-transformers", "tei"]:
+    runtime = getattr(embeddings, "runtime", "sentence-transformers")
+    if runtime not in {"sentence-transformers", "tei"}:
+        raise ValueError("embedding provider must expose a supported runtime")
+    return cast("Literal['sentence-transformers', 'tei']", runtime)
 
 
 def _write_jsonl(path: Path, values: Iterable[BaseModel]) -> None:

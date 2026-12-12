@@ -1,0 +1,20 @@
+services:
+  tei:
+    image: "${TEI_IMAGE:?Set TEI_IMAGE to an audited immutable TEI 1.10.1 image digest}"
+    profiles: [tei]
+    command:
+      - --model-id
+      - nomic-ai/nomic-embed-text-v1.5
+      - --revision
+      - e9b6763023c676ca8431644204f50c2b100d9aab
+      - --port
+      - "8080"
+    environment:
+      HF_HOME: /data
+    volumes:
+      - tei-cache:/data
+    ports:
+      - "${TEI_PORT:-8080}:8080"
+
+volumes:
+  tei-cache:

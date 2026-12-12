@@ -171,8 +171,8 @@ async def test_search_similar_issues_uses_index_and_filters(
 
     monkeypatch.setattr("ci_triage_agent.mcp_server.load_retriever", lambda path: Retriever())
     monkeypatch.setattr(
-        "ci_triage_agent.mcp_server.SentenceTransformersEmbeddings",
-        Embeddings,
+        "ci_triage_agent.mcp_server.create_embeddings",
+        lambda settings: Embeddings(),
     )
 
     result = await search_similar_issues(
@@ -328,8 +328,8 @@ async def test_search_docs_tool_uses_index(monkeypatch: pytest.MonkeyPatch) -> N
         lambda path: object(),
     )
     monkeypatch.setattr(
-        "ci_triage_agent.mcp_server.SentenceTransformersEmbeddings",
-        lambda: object(),
+        "ci_triage_agent.mcp_server.create_embeddings",
+        lambda settings: object(),
     )
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(

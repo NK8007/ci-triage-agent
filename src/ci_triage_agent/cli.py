@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from ci_triage_agent.config import OpenAICompatibleProfile, Settings
-from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
+from ci_triage_agent.embedding_factory import create_embeddings
 from ci_triage_agent.evaluation import (
     evaluate_retrieval,
     validate_golden_collection,
@@ -136,7 +136,7 @@ def ingest(
         corpus,
         output,
         tokenizer=tokenizer,
-        embeddings=SentenceTransformersEmbeddings(),
+        embeddings=create_embeddings(Settings()),
     )
     console.print(
         f"[green]Indexed:[/green] {result.document_count} documents, "
@@ -164,7 +164,7 @@ def evaluate(
     report = evaluate_retrieval(
         index_dir,
         golden,
-        embeddings=SentenceTransformersEmbeddings(),
+        embeddings=create_embeddings(Settings()),
         k=k,
     )
     write_evaluation_report(report, output)
@@ -368,7 +368,7 @@ def triage(
     settings = Settings()
     model = create_triage_model(settings)
     retriever = load_retriever(index_dir) if index_dir else None
-    embeddings = SentenceTransformersEmbeddings() if index_dir else None
+    embeddings = create_embeddings(Settings()) if index_dir else None
     active_thread_id = thread_id or f"{repo.replace('/', '-')}-{run_id}"
     snapshot = start_triage(
         fixture,
