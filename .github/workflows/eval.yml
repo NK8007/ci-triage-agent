@@ -1,0 +1,50 @@
+name: Model evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_cases:
+        description: Maximum golden cases to evaluate
+        required: true
+        default: "30"
+        type: string
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  model-eval:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.action == 'labeled' &&
+        github.event.label.name == 'run-model-eval' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    environment: model-eval
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked
+      - name: Evaluate triage model
+        env:
+          CTA_PROFILE: api
+          CTA_API__BASE_URL: ${{ secrets.CTA_API_BASE_URL }}
+          CTA_API__MODEL: ${{ secrets.CTA_API_MODEL }}
+          CTA_API__API_KEY: ${{ secrets.CTA_API_KEY }}
+          CTA_JUDGE__BASE_URL: ${{ secrets.CTA_JUDGE_BASE_URL }}
+          CTA_JUDGE__MODEL: ${{ secrets.CTA_JUDGE_MODEL }}
+          CTA_JUDGE__API_KEY: ${{ secrets.CTA_JUDGE_API_KEY }}
+          CTA_MODEL_EVAL_MAX_JUDGE_COST_USD: ${{ vars.CTA_MODEL_EVAL_MAX_JUDGE_COST_USD }}
+          CTA_MODEL_EVAL_JUDGE_INPUT_COST_PER_MILLION_TOKENS: ${{ vars.CTA_JUDGE_INPUT_COST_PER_MILLION_TOKENS }}
+          CTA_MODEL_EVAL_JUDGE_OUTPUT_COST_PER_MILLION_TOKENS: ${{ vars.CTA_JUDGE_OUTPUT_COST_PER_MILLION_TOKENS }}
+        run: |
+          uv run cta calibrate-judge
+          uv run cta eval-model \
+            --judge \
+            --max-cases "${{ inputs.max_cases || '30' }}"
+          cat eval/judge-calibration-report.json
+          cat eval/model-report.json

@@ -9,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
-from ci_triage_agent.config import Settings
+from ci_triage_agent.config import OpenAICompatibleProfile, Settings
 from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
 from ci_triage_agent.evaluation import (
     evaluate_retrieval,
@@ -27,6 +27,13 @@ from ci_triage_agent.github_client import GitHubActionsClient
 from ci_triage_agent.graph import resume_triage, start_triage
 from ci_triage_agent.indexing import MODEL_ID, MODEL_REVISION, Tokenizer
 from ci_triage_agent.ingest import ingest_corpus, load_retriever
+from ci_triage_agent.judge import OpenAICompatibleJudge
+from ci_triage_agent.model_evaluation import (
+    calibrate_judge,
+    evaluate_triage_model,
+    write_judge_calibration_report,
+    write_model_evaluation_report,
+)
 from ci_triage_agent.models import FailureCategory, TriageResult
 from ci_triage_agent.reports import write_report
 from ci_triage_agent.review import ReviewAction, ReviewDecision, ReviewSnapshot
@@ -198,6 +205,127 @@ def validate_golden(
     console.print(
         f"[green]Valid golden queries:[/green] {len(queries)} "
         f"(validation={validation}, test={test})"
+    )
+
+
+@app.command("eval-model")
+def evaluate_model(
+    golden: Annotated[
+        Path,
+        typer.Argument(help="JSONL golden dataset.", dir_okay=False, resolve_path=True),
+    ] = Path("eval/golden.jsonl"),
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", dir_okay=False, resolve_path=True),
+    ] = None,
+    output: Annotated[
+        Path,
+        typer.Option("--output", dir_okay=False, resolve_path=True),
+    ] = Path("eval/model-report.json"),
+    judge: Annotated[
+        bool,
+        typer.Option("--judge", help="Use the separately configured judge API."),
+    ] = False,
+    max_cases: Annotated[
+        int | None,
+        typer.Option("--max-cases", min=1),
+    ] = None,
+) -> None:
+    """Evaluate category, owner and diagnosis quality on frozen fixtures."""
+    settings = Settings()
+    active_profile = settings.active_profile
+    model_name = (
+        active_profile.model
+        if isinstance(active_profile, OpenAICompatibleProfile)
+        else settings.profile.value
+    )
+    judge_adapter: OpenAICompatibleJudge | None = None
+    if judge:
+        if settings.judge is None:
+            raise typer.BadParameter("judge requires CTA_JUDGE configuration")
+        judge_adapter = OpenAICompatibleJudge(
+            base_url=settings.judge.base_url,
+            model=settings.judge.model,
+            api_key=settings.judge.api_key,
+            timeout_seconds=settings.judge.timeout_seconds,
+            max_output_tokens=settings.judge.max_output_tokens,
+        )
+    report = evaluate_triage_model(
+        golden,
+        fixture_dir,
+        manifest or fixture_dir / "manifest.json",
+        model=create_triage_model(settings),
+        model_name=model_name,
+        judge=judge_adapter,
+        judge_model=judge_adapter.model if judge_adapter is not None else None,
+        max_cases=max_cases or settings.model_eval_max_cases,
+        max_judge_cost_usd=settings.model_eval_max_judge_cost_usd,
+        judge_input_cost_per_million_tokens=(
+            settings.model_eval_judge_input_cost_per_million_tokens
+        ),
+        judge_output_cost_per_million_tokens=(
+            settings.model_eval_judge_output_cost_per_million_tokens
+        ),
+        model_input_cost_per_million_tokens=settings.input_cost_per_million_tokens,
+        model_output_cost_per_million_tokens=settings.output_cost_per_million_tokens,
+    )
+    write_model_evaluation_report(report, output)
+    console.print(
+        f"[green]Category accuracy:[/green] {report.category_accuracy:.3f} "
+        f"[green]Owner accuracy:[/green] {report.owner_accuracy:.3f} "
+        f"[green]Grounding:[/green] {report.deterministic_grounding:.3f} -> {output}"
+    )
+
+
+@app.command("calibrate-judge")
+def calibrate_judge_command(
+    calibration: Annotated[
+        Path,
+        typer.Argument(help="JSONL judge calibration dataset.", dir_okay=False, resolve_path=True),
+    ] = Path("eval/judge-calibration.jsonl"),
+    golden: Annotated[
+        Path,
+        typer.Option("--golden", dir_okay=False, resolve_path=True),
+    ] = Path("eval/golden.jsonl"),
+    fixture_dir: Annotated[
+        Path,
+        typer.Option("--fixture-dir", file_okay=False, resolve_path=True),
+    ] = Path("data/fixtures"),
+    output: Annotated[
+        Path,
+        typer.Option("--output", dir_okay=False, resolve_path=True),
+    ] = Path("eval/judge-calibration-report.json"),
+) -> None:
+    """Calibrate the separately configured judge on human-scored cases."""
+    settings = Settings()
+    if settings.judge is None:
+        raise typer.BadParameter("judge calibration requires CTA_JUDGE configuration")
+    judge = OpenAICompatibleJudge(
+        base_url=settings.judge.base_url,
+        model=settings.judge.model,
+        api_key=settings.judge.api_key,
+        timeout_seconds=settings.judge.timeout_seconds,
+        max_output_tokens=settings.judge.max_output_tokens,
+    )
+    report = calibrate_judge(
+        calibration,
+        golden,
+        fixture_dir,
+        fixture_dir / "manifest.json",
+        judge=judge,
+        judge_model=judge.model,
+        max_cost_usd=settings.model_eval_max_judge_cost_usd,
+        input_cost_per_million_tokens=settings.model_eval_judge_input_cost_per_million_tokens,
+        output_cost_per_million_tokens=settings.model_eval_judge_output_cost_per_million_tokens,
+    )
+    write_judge_calibration_report(report, output)
+    console.print(
+        f"[green]Judge MAE:[/green] cause={report.mean_absolute_cause_error:.3f}, "
+        f"grounding={report.mean_absolute_grounding_error:.3f} -> {output}"
     )
 
 

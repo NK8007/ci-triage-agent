@@ -83,6 +83,27 @@ Validate fixture links, relevant chunks, split ordering and direct data leakage 
 uv run cta validate-golden
 ```
 
+Evaluate the configured triage model on the 30 frozen cases:
+
+```sh
+uv run cta eval-model
+```
+
+This offline-safe default uses the `fake` profile and reports category accuracy, owner accuracy,
+and deterministic grounding. The optional `--judge` flag requires a separately configured
+`CTA_JUDGE__*` OpenAI-compatible model, explicit per-million-token prices and a maximum judge
+budget. The label/manual `Model evaluation` workflow passes secrets through the protected
+`model-eval` GitHub environment and never runs in ordinary CI.
+
+Calibrate a configured judge before model scoring:
+
+```sh
+uv run cta calibrate-judge
+```
+
+The checked-in calibration set contains hand-scored grounded and hallucinated diagnoses. Its
+report records mean absolute error for cause quality and grounding.
+
 Run the network-enabled model contract and real retrieval checks explicitly:
 
 ```sh

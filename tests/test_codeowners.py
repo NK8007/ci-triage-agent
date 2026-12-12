@@ -72,6 +72,17 @@ def test_negated_rule_clears_previous_owner() -> None:
     assert match.owners == ()
 
 
+def test_ownerless_rule_clears_previous_owners() -> None:
+    codeowners = CodeOwners.parse(
+        [
+            "/homeassistant/components/*/ @core-team",
+            "/homeassistant/components/*/translations/",
+        ]
+    )
+
+    assert codeowners.owners_for("homeassistant/components/demo/translations/en.json") == ()
+
+
 def test_ignores_blank_and_comment_lines() -> None:
     codeowners = CodeOwners.parse(
         [
@@ -88,7 +99,6 @@ def test_ignores_blank_and_comment_lines() -> None:
 @pytest.mark.parametrize(
     ("lines", "message"),
     [
-        (["/orphan/"], "requires at least one owner"),
         (["!"], "invalid CODEOWNERS pattern"),
         (["!/docs/ @docs-team"], "cannot have owners"),
     ],
