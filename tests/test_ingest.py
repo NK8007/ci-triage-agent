@@ -26,6 +26,7 @@ class WordTokenizer:
 
 
 class FakeEmbeddings:
+    runtime = "sentence-transformers"
     runtime_version = "test-embeddings"
 
     def embed_documents(self, texts: Sequence[str]) -> tuple[Embedding, ...]:
@@ -98,6 +99,53 @@ def test_ingests_and_reloads_hybrid_index(tmp_path: Path) -> None:
         (output / "manifest.json").read_text(encoding="utf-8")
     )
     assert manifest.runtime_version == "test-embeddings"
+
+
+def test_ingest_records_tei_runtime_without_changing_corpus(tmp_path: Path) -> None:
+    corpus = tmp_path / "corpus.jsonl"
+    _write_corpus(corpus, [_corpus_record()])
+
+    class TeiFakeEmbeddings(FakeEmbeddings):
+        runtime = "tei"
+        runtime_version = "1.10.1"
+
+    result = ingest_corpus(
+        corpus,
+        tmp_path / "index",
+        tokenizer=WordTokenizer(),
+        embeddings=TeiFakeEmbeddings(),
+    )
+
+    assert result.manifest.runtime == "tei"
+    assert result.manifest.runtime_version == "1.10.1"
+
+
+def test_runtime_migration_requires_reindex_but_preserves_corpus(tmp_path: Path) -> None:
+    corpus = tmp_path / "corpus.jsonl"
+    _write_corpus(corpus, [_corpus_record()])
+
+    class TeiFakeEmbeddings(FakeEmbeddings):
+        runtime = "tei"
+        runtime_version = "1.10.1"
+
+    sentence = ingest_corpus(
+        corpus,
+        tmp_path / "sentence-index",
+        tokenizer=WordTokenizer(),
+        embeddings=FakeEmbeddings(),
+    )
+    tei = ingest_corpus(
+        corpus,
+        tmp_path / "tei-index",
+        tokenizer=WordTokenizer(),
+        embeddings=TeiFakeEmbeddings(),
+    )
+
+    assert sentence.manifest.corpus_version == tei.manifest.corpus_version
+    assert sentence.manifest.runtime != tei.manifest.runtime
+    assert (tmp_path / "sentence-index" / "chunks.jsonl").read_text() == (
+        tmp_path / "tei-index" / "chunks.jsonl"
+    ).read_text()
 
 
 def test_load_retriever_rejects_manifest_corpus_mismatch(tmp_path: Path) -> None:

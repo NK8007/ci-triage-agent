@@ -60,6 +60,32 @@ Build a local index with:
 uv run cta ingest data/corpus/example.jsonl --output data/index
 ```
 
+Sentence Transformers remains the default embedding runtime. To use an independently hosted
+TEI 1.10.1 server for the exact same pinned Nomic model and revision, configure:
+
+```sh
+CTA_EMBEDDING_RUNTIME=tei CTA_TEI__BASE_URL=http://localhost:8080 \
+  uv run cta ingest data/corpus/example.jsonl --output data/index-tei
+```
+
+The HTTP adapter checks `/info` for TEI `1.10.1`, `nomic-ai/nomic-embed-text-v1.5`, revision
+`e9b6763023c676ca8431644204f50c2b100d9aab`, and a 2048-token input limit before accepting
+vectors. Every response is also checked for 768 dimensions, finite values and L2 normalization.
+A runtime change is not a compatible index copy: it creates a distinct manifest and requires
+full reindexing.
+
+An official TEI 1.10.1 CPU container digest is not published in GHCR at implementation time,
+so Compose intentionally does not declare an unverified image. `compose.tei.yml` accepts an
+audited immutable digest through required `TEI_IMAGE` configuration:
+
+```sh
+TEI_IMAGE=ghcr.io/huggingface/text-embeddings-inference@sha256:<digest> \
+  docker compose -f compose.tei.yml --profile tei up
+```
+
+The override passes the approved model and revision explicitly; do not replace the digest with
+a mutable tag.
+
 The command writes `manifest.json`, `documents.jsonl`, `chunks.jsonl`, and `embeddings.jsonl`.
 Opening an index rejects stale corpus digests or mismatched chunk/vector IDs.
 

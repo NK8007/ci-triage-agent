@@ -24,6 +24,13 @@ class CheckpointBackend(StrEnum):
     POSTGRES = "postgres"
 
 
+class EmbeddingRuntimeName(StrEnum):
+    """Approved embedding runtimes."""
+
+    SENTENCE_TRANSFORMERS = "sentence-transformers"
+    TEI = "tei"
+
+
 class FakeProfile(BaseModel):
     """Deterministic profile used by tests and ordinary CI."""
 
@@ -47,6 +54,16 @@ class OpenAICompatibleProfile(BaseModel):
     supports_structured_output: bool = False
 
 
+class TeiProfile(BaseModel):
+    """Connection settings for a TEI 1.10.1 embedding server."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    base_url: str = Field(min_length=1)
+    api_key: SecretStr | None = None
+    timeout_seconds: float = Field(default=30.0, gt=0)
+
+
 class Settings(BaseSettings):
     """Application configuration loaded from environment variables."""
 
@@ -59,6 +76,8 @@ class Settings(BaseSettings):
     )
 
     profile: ProviderProfileName = ProviderProfileName.FAKE
+    embedding_runtime: EmbeddingRuntimeName = EmbeddingRuntimeName.SENTENCE_TRANSFORMERS
+    tei: TeiProfile = Field(default_factory=lambda: TeiProfile(base_url="http://localhost:8080"))
     fake: FakeProfile = Field(default_factory=FakeProfile)
     local: OpenAICompatibleProfile = Field(
         default_factory=lambda: OpenAICompatibleProfile(

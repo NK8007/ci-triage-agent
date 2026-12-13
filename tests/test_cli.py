@@ -251,8 +251,8 @@ def test_cli_triage_can_load_optional_retrieval_index(
 
     monkeypatch.setattr("ci_triage_agent.cli.load_retriever", lambda path: EmptyRetriever())
     monkeypatch.setattr(
-        "ci_triage_agent.cli.SentenceTransformersEmbeddings",
-        QueryEmbeddings,
+        "ci_triage_agent.cli.create_embeddings",
+        lambda settings: QueryEmbeddings(),
     )
 
     result = RUNNER.invoke(

@@ -3,6 +3,7 @@ from pydantic import SecretStr, ValidationError
 
 from ci_triage_agent.config import (
     CheckpointBackend,
+    EmbeddingRuntimeName,
     OpenAICompatibleProfile,
     ProviderProfileName,
     Settings,
@@ -32,6 +33,16 @@ def test_judge_requires_non_zero_token_pricing() -> None:
                 model="judge-model",
             )
         )
+
+
+def test_embedding_runtime_is_independent_from_chat_profile() -> None:
+    settings = Settings(
+        profile=ProviderProfileName.FAKE,
+        embedding_runtime=EmbeddingRuntimeName.TEI,
+    )
+
+    assert settings.profile is ProviderProfileName.FAKE
+    assert settings.embedding_runtime is EmbeddingRuntimeName.TEI
 
 
 def test_api_profile_requires_configuration() -> None:

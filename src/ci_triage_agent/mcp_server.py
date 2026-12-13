@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from ci_triage_agent.config import Settings
-from ci_triage_agent.embeddings import SentenceTransformersEmbeddings
+from ci_triage_agent.embedding_factory import create_embeddings
 from ci_triage_agent.github_client import FailedRunSummary, GitHubActionsClient
 from ci_triage_agent.graph import get_triage_status, resume_triage, start_triage
 from ci_triage_agent.ingest import load_retriever
@@ -103,7 +103,7 @@ async def search_similar_issues(
     """Search the local hybrid index and return chunks with full provenance."""
     settings = Settings()
     retriever = load_retriever(settings.index_dir)
-    query_vectors = SentenceTransformersEmbeddings().embed_queries((query,))
+    query_vectors = create_embeddings(settings).embed_queries((query,))
     if len(query_vectors) != 1:
         raise ValueError("embedding provider returned an unexpected query count")
     return retriever.search(
@@ -132,7 +132,7 @@ async def search_docs(
     retriever = load_retriever(settings.index_dir)
     return retrieve_docs(
         retriever,
-        SentenceTransformersEmbeddings(),
+        create_embeddings(settings),
         query,
         repository=repository,
         path=path,
